@@ -167,7 +167,7 @@ class MainActivity : Activity() {
     private fun handleWhatsAppRequest(command: String): Boolean {
         val q = norm(command)
         if (!(q.contains("whatsapp") || q.contains("व्हाट्सएप") || q.contains("whats app"))) return false
-        if (!listOf("file","photo","image","pdf","document","media","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट").any { q.contains(it) }) return false
+        if (!listOf("file","photo","image","pdf","document","media","gst","invoice","certificate","statement","bill","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल").any { q.contains(it) }) return false
         searchWhatsAppFiles(); return true
     }
     private fun showWhatsAppSources() {
