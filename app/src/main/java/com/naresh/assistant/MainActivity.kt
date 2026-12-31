@@ -136,25 +136,25 @@ class MainActivity : Activity() {
 
     // Resolve a spoken contact name, then open the system dialer for user-confirmed calling.
     private fun handleCallRequest(command: String): Boolean {
-        val raw = norm(command)
-        val patterns = listOf(
-            Regex("^(?:please )?(?:call|phone|dial) (.+)$"),
-            Regex("^(?:mujhe |please )?(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
-            Regex("^(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
-            Regex("^(?:कॉल करो|कॉल लगाओ|फोन करो)\\s+(.+)$"),
-            Regex("^(.+?)\\s+को\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$"),
-            Regex("^(.+?)\\s+(?:को कॉल करो|को फोन करो|को कॉल लगाओ)$")
-        )
+        var raw = norm(command)
+        raw = raw.replace(Regex("^(?:open|launch|start) (?:the )?(?:phone|dialer) app and "), "")
+            .replace(Regex("^(?:mujhe )?(?:phone app )?"), "")
         val simSlot = when {
             Regex("\\b(?:from )?sim ?1\\b").containsMatchIn(raw) || raw.contains("पहली सिम") || raw.contains("सिम एक") -> 1
             Regex("\\b(?:from )?sim ?2\\b").containsMatchIn(raw) || raw.contains("दूसरी सिम") || raw.contains("सिम दो") -> 2
             else -> null
         }
-        val withoutSim = raw.replace(Regex("\\s+(?:from )?sim ?[12]\\b"), "")
+        raw = raw.replace(Regex("\\s+(?:from )?sim ?[12]\\b"), "")
             .replace(" पहली सिम", "").replace(" दूसरी सिम", "").replace(" सिम एक", "").replace(" सिम दो", "").trim()
-        val name = patterns.firstNotNullOfOrNull { pattern ->
-            pattern.matchEntire(withoutSim)?.groupValues?.getOrNull(1)?.trim()
-        }?.trim(' ', '.', ',', '!', '?')
+        val patterns = listOf(
+            Regex("^(?:please )?call to (.+)$"),
+            Regex("^(?:please )?call (.+)$"),
+            Regex("^(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
+            Regex("^(?:कॉल करो|कॉल लगाओ|फोन करो)\\s+(.+)$"),
+            Regex("^(.+?)\\s+को\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$")
+        )
+        val name = patterns.firstNotNullOfOrNull { it.matchEntire(raw)?.groupValues?.getOrNull(1)?.trim() }
+            ?.trim(' ', '.', ',', '!', '?')
         if (name.isNullOrBlank()) return false
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingCallName = name
@@ -189,8 +189,8 @@ class MainActivity : Activity() {
                     val tokenHits = queryTokens.count { q -> contactTokens.any { c -> c == q || c.startsWith(q) || q.startsWith(c) } }
                     val tokenScore = tokenHits.toDouble() / maxOf(queryTokens.size, 1)
                     val nameScore = similarity(query, contact)
-                    if (contact == query || contact.contains(query) || query.contains(contact) ||
-                        tokenScore >= 0.6 || nameScore >= 0.68) {
+                    if (contact == query || (queryTokens.isNotEmpty() && tokenHits == queryTokens.size) ||
+                        (query.length >= 5 && nameScore >= 0.82)) {
                         if (matches.none { it.second == p }) matches.add(n to p)
                     }
                 }
