@@ -54,8 +54,9 @@ class MainActivity : Activity() {
         val go=Button(this).apply { text="Open"; setOnClickListener { handle(input.text.toString()) } }
         val mic=Button(this).apply { text="🎙 Speak"; setOnClickListener { listen() } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { chooseWhatsAppFolder() } }
+        val readChat=Button(this).apply { text="Read Open WhatsApp Chat"; setOnClickListener { openWhatsAppForReading() } }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f)); row.addView(mic,LinearLayout.LayoutParams(0,-2,1f))
-        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(wa,LinearLayout.LayoutParams(-1,-2)); layout.addView(readChat,LinearLayout.LayoutParams(-1,-2))
         status=TextView(this).apply { text="Loading installed apps…"; setTextColor(mint); textSize=13f; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
         list=ListView(this).apply { dividerHeight=1; setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
@@ -64,7 +65,31 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
 
-    override fun onResume() { super.onResume(); if (::list.isInitialized) loadApps() }
+    override fun onResume() {
+        super.onResume()
+        if (::list.isInitialized) loadApps()
+        val snapshot = WhatsAppAccessibilityService.latestVisibleText
+        if (!snapshot.isNullOrBlank()) {
+            WhatsAppAccessibilityService.latestVisibleText = null
+            AlertDialog.Builder(this).setTitle("Visible WhatsApp chat content")
+                .setMessage(snapshot.take(12000))
+                .setPositiveButton("Copy") { _, _ ->
+                    val clip = android.content.ClipData.newPlainText("WhatsApp chat", snapshot)
+                    (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+                    status.text = "Visible chat text copied."
+                }.setNegativeButton("Close", null).show()
+        }
+    }
+
+    private fun openWhatsAppForReading() {
+        try {
+            val i = packageManager.getLaunchIntentForPackage("com.whatsapp")
+                ?: packageManager.getLaunchIntentForPackage("com.whatsapp.w4b")
+            if (i == null) { status.text = "WhatsApp is not installed."; return }
+            status.text = "Open the required chat. Then return here to review visible chat text."
+            startActivity(i)
+        } catch (e: Exception) { status.text = "Could not open WhatsApp." }
+    }
 
     private fun loadApps() {
         val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -128,6 +153,7 @@ class MainActivity : Activity() {
     }
 
     private fun handle(command:String) {
+        if (handleWhatsAppRequest(command)) return
         if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
         val q = commandName(command)
