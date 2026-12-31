@@ -246,54 +246,79 @@ class MainActivity : Activity() {
     private fun runDocumentSearch(query:String,roots:List<Uri>) {
         if(query.isBlank()) { status.text="Please tell me which document you need."; return }
         status.text="Searching WhatsApp documents and photos…"
+        val progressLayout=android.widget.LinearLayout(this).apply {
+            orientation=android.widget.LinearLayout.HORIZONTAL
+            gravity=android.view.Gravity.CENTER_VERTICAL
+            setPadding(48,36,48,36)
+            addView(android.widget.ProgressBar(this@MainActivity).apply { isIndeterminate=true })
+            addView(android.widget.TextView(this@MainActivity).apply {
+                text="Searching WhatsApp documents and photos…\nPlease wait. This window will stay open until the search finishes."
+                textSize=16f
+                setPadding(32,0,0,0)
+            },android.widget.LinearLayout.LayoutParams(0,android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,1f))
+        }
+        val progressDialog=AlertDialog.Builder(this).setTitle("Searching WhatsApp").setView(progressLayout).setCancelable(false).create()
+        progressDialog.setCanceledOnTouchOutside(false)
+        progressDialog.show()
+        progressDialog.setCancelable(false)
+        progressDialog.setCanceledOnTouchOutside(false)
         Thread {
             val found=mutableListOf<Pair<String,Uri>>()
             val candidates=mutableListOf<Pair<String,Uri>>()
-            roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
-            val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
-                com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-            val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-            for(item in candidates.take(500)) {
-                var body=""
+            var searchError:String?=null
+            try {
+                roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
+                val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                 try {
-                    val mime=contentResolver.getType(item.second).orEmpty()
-                    if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
-                        contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
-                            android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                for(pageIndex in 0 until minOf(renderer.pageCount,15)) {
-                                    renderer.openPage(pageIndex).use { page ->
-                                        val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
-                                        page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                        try {
-                                            val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
-                                            body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
-                                        } finally { bitmap.recycle() }
+                    val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
+                    for(item in candidates.take(500)) {
+                        var body=""
+                        try {
+                            val mime=contentResolver.getType(item.second).orEmpty()
+                            if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
+                                contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
+                                    android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                                        for(pageIndex in 0 until minOf(renderer.pageCount,15)) {
+                                            renderer.openPage(pageIndex).use { page ->
+                                                val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
+                                                page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                try {
+                                                    val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
+                                                    body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
+                                                } finally { bitmap.recycle() }
+                                            }
+                                        }
                                     }
                                 }
+                            } else if(mime.startsWith("image/") || item.first.matches(Regex("(?i).*\\.(jpg|jpeg|png|webp|heic)$"))) {
+                                val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
+                                body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
                             }
-                        }
-                    } else if(mime.startsWith("image/") || item.first.matches(Regex("(?i).*\\.(jpg|jpeg|png|webp|heic)$"))) {
-                        val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
-                        body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
+                        } catch (_:Exception) {}
+                        val haystack=(item.first+" "+body).lowercase(Locale.ROOT)
+                        val hits=terms.count { haystack.contains(it) }
+                        val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                        if(hits>=needed) found.add(item)
                     }
-                } catch (_:Exception) {}
-                val haystack=(item.first+" "+body).lowercase(Locale.ROOT)
-                val hits=terms.count { haystack.contains(it) }
-                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
-                if(hits>=needed) found.add(item)
-            }
-            recognizer.close()
+                } finally { recognizer.close() }
+            } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
+                progressDialog.dismiss()
+                if(searchError!=null) {
+                    status.text="Search failed: " + searchError
+                    return@runOnUiThread
+                }
                 if(found.isEmpty()) {
                     status.text="No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
                     return@runOnUiThread
                 }
                 if(found.size==1) {
-                    status.text="Opening: \${found[0].first}"
+                    status.text="Opening: " + found[0].first
                     openWhatsAppFile(found[0].second)
                     return@runOnUiThread
                 }
-                status.text="Found \${found.size} possible matches. Choose the right document."
+                status.text="Found " + found.size + " possible matches. Choose the right document."
                 AlertDialog.Builder(this).setTitle("Matching WhatsApp documents").setItems(found.map { it.first }.toTypedArray()) { _,which ->
                     openWhatsAppFile(found[which].second)
                 }.setNegativeButton("Close",null).show()
