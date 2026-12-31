@@ -229,15 +229,18 @@ class MainActivity : Activity() {
             try {
                 val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
                 val accounts = telecom.callCapablePhoneAccounts
+                val subscriptionManager = getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE) as android.telephony.SubscriptionManager
+                val subscriptions = subscriptionManager.activeSubscriptionInfoList.orEmpty()
+                val targetSubscription = subscriptions.firstOrNull { it.simSlotIndex == requestedSlot - 1 }
                 val matching = accounts.firstOrNull { handle ->
                     val label = telecom.getPhoneAccount(handle)?.label?.toString().orEmpty().lowercase(Locale.ROOT)
                     val id = handle.id.lowercase(Locale.ROOT)
+                    val subId = targetSubscription?.subscriptionId?.toString()
                     label.contains("sim $requestedSlot") || label.contains("sim$requestedSlot") ||
-                        id == requestedSlot.toString() || id.endsWith(":$requestedSlot") ||
-                        id.endsWith("/$requestedSlot")
+                        (subId != null && (id == subId || id.contains(subId)))
                 }
                 if (matching == null) {
-                    status.text = "Could not safely identify SIM $requestedSlot on this phone. No call was placed."
+                    status.text = "SIM $requestedSlot is active, but Android did not expose its calling account. No call was placed."
                     return
                 }
                 intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, matching)
