@@ -47,17 +47,29 @@ class MainActivity : Activity() {
         val panel = 0xFF19283E.toInt()
         val mint = 0xFF75E2B7.toInt()
         val layout = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,24,20,16); setBackgroundColor(bg) }
-        val title = TextView(this).apply { text="Naresh AI Assistant"; textSize=23f; setTextColor(-1); gravity=Gravity.CENTER_VERTICAL }
-        val sub = TextView(this).apply { text="Speak or type any installed app name in English or Hinglish"; textSize=14f; setTextColor(0xFFB5C3D5.toInt()); setPadding(0,8,0,18) }
+        val title = TextView(this).apply { text="NAResh AI"; textSize=28f; setTextColor(-1); gravity=Gravity.CENTER; typeface=android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD); setPadding(0,8,0,2) }
+        val sub = TextView(this).apply { text="YOUR PERSONAL VOICE ASSISTANT"; textSize=11f; letterSpacing=0.16f; setTextColor(0xFF8FA6C4.toInt()); gravity=Gravity.CENTER; setPadding(0,2,0,18) }
         input = EditText(this).apply { hint="Example: Open Blinkit / Blinkit kholo"; setSingleLine(true); textSize=16f; setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); setPadding(14,12,14,12); setBackgroundColor(panel) }
+        val voicePanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(0,12,0,14) }
+        val mic=TextView(this).apply {
+            text="🎙"; textSize=42f; gravity=Gravity.CENTER; setTextColor(0xFF071521.toInt())
+            background=android.graphics.drawable.GradientDrawable().apply { shape=android.graphics.drawable.GradientDrawable.OVAL; setColor(mint); setStroke(5,0xFF29465A.toInt()) }
+            elevation=12f
+            setOnClickListener { listen() }
+        }
+        val micParams=LinearLayout.LayoutParams(116,116).apply { gravity=Gravity.CENTER }
+        voicePanel.addView(mic,micParams)
+        val speakHint=TextView(this).apply { text="TAP TO SPEAK"; textSize=12f; letterSpacing=0.18f; setTextColor(mint); gravity=Gravity.CENTER; setPadding(0,10,0,0) }
+        voicePanel.addView(speakHint)
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        val go=Button(this).apply { text="Open"; setOnClickListener { handle(input.text.toString()) } }
-        val mic=Button(this).apply { text="🎙 Speak"; setOnClickListener { listen() } }
+        val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { chooseWhatsAppFolder() } }
-        val readChat=Button(this).apply { text="Read Open WhatsApp Chat"; setOnClickListener { openWhatsAppForReading() } }
-        row.addView(go,LinearLayout.LayoutParams(0,-2,1f)); row.addView(mic,LinearLayout.LayoutParams(0,-2,1f))
+        val readChat=Button(this).apply { text="Read Open Chat"; setOnClickListener { openWhatsAppForReading() } }
+        row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
+        layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(row,LinearLayout.LayoutParams(-1,-2))
         layout.addView(wa,LinearLayout.LayoutParams(-1,-2)); layout.addView(readChat,LinearLayout.LayoutParams(-1,-2))
-        status=TextView(this).apply { text="Loading installed apps…"; setTextColor(mint); textSize=13f; setPadding(0,12,0,8) }
+        status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
         list=ListView(this).apply { dividerHeight=1; setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
         layout.addView(title); layout.addView(sub); layout.addView(input,LinearLayout.LayoutParams(-1,-2)); layout.addView(row)
