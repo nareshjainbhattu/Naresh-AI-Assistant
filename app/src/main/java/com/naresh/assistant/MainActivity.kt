@@ -168,7 +168,16 @@ class MainActivity : Activity() {
         val q = norm(command)
         if (!(q.contains("whatsapp") || q.contains("व्हाट्सएप") || q.contains("whats app"))) return false
         if (!listOf("file","photo","image","pdf","document","media","gst","invoice","certificate","statement","bill","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल").any { q.contains(it) }) return false
-        searchWhatsAppFiles(); return true
+        val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
+        val roots=listOfNotNull(
+            prefs.getString("whatsapp_tree",null)?.let { Uri.parse(it) },
+            prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
+        )
+        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|pdf|file|document|gst|certificate|invoice|bill|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|ka|ki|ke|the|a|an)\\b")," ")
+            .replace(Regex("\\s+")," ").trim()
+        if(roots.isEmpty()) { status.text="Select WhatsApp Media folders first."; showWhatsAppSources() }
+        else if(query.isBlank()) searchWhatsAppFiles() else runDocumentSearch(query,roots)
+        return true
     }
     private fun showWhatsAppSources() {
         val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
