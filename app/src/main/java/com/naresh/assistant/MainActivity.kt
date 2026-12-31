@@ -244,67 +244,78 @@ class MainActivity : Activity() {
     }
 
     private fun runDocumentSearch(query:String,roots:List<Uri>) {
-        if(query.isBlank()) { status.text="Please enter what document you need."; return }
-        status.text="Searching WhatsApp PDFs and reading their pages…"
+        if(query.isBlank()) { status.text="Please tell me which document you need."; return }
+        status.text="Searching WhatsApp documents and photos…"
         Thread {
             val found=mutableListOf<Pair<String,Uri>>()
             val candidates=mutableListOf<Pair<String,Uri>>()
-            roots.forEach { root -> collectPdfFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
+            roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
             val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
                 com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-            val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }
-            for(item in candidates.take(250)) {
+            val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
+            for(item in candidates.take(500)) {
                 var body=""
                 try {
-                    contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
-                        android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                            for(pageIndex in 0 until minOf(renderer.pageCount,12)) {
-                                renderer.openPage(pageIndex).use { page ->
-                                    val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
-                                    page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
-                                    body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
-                                    bitmap.recycle()
+                    val mime=contentResolver.getType(item.second).orEmpty()
+                    if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
+                        contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
+                            android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                                for(pageIndex in 0 until minOf(renderer.pageCount,15)) {
+                                    renderer.openPage(pageIndex).use { page ->
+                                        val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
+                                        page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        try {
+                                            val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
+                                            body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
+                                        } finally { bitmap.recycle() }
+                                    }
                                 }
                             }
                         }
+                    } else if(mime.startsWith("image/") || item.first.matches(Regex("(?i).*\\.(jpg|jpeg|png|webp|heic)$"))) {
+                        val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
+                        body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
                     }
                 } catch (_:Exception) {}
                 val haystack=(item.first+" "+body).lowercase(Locale.ROOT)
                 val hits=terms.count { haystack.contains(it) }
-                if(hits>=minOf(terms.size,2)) found.add(item)
+                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                if(hits>=needed) found.add(item)
             }
             recognizer.close()
             runOnUiThread {
-                if(found.isEmpty()) { status.text="No matching PDF found in the selected WhatsApp folders. Check that you selected WhatsApp Media (including WhatsApp Documents), then try the company name only."; return@runOnUiThread }
+                if(found.isEmpty()) {
+                    status.text="No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
+                    return@runOnUiThread
+                }
                 if(found.size==1) {
-                    status.text="Opening matching PDF: ${found[0].first}"
+                    status.text="Opening: \${found[0].first}"
                     openWhatsAppFile(found[0].second)
                     return@runOnUiThread
                 }
-                status.text="Found ${found.size} matching PDFs. Choose the correct one."
-                AlertDialog.Builder(this).setTitle("Matching WhatsApp PDFs").setItems(found.map { it.first }.toTypedArray()) { _,which ->
-                    val item=found[which]
-                    openWhatsAppFile(item.second)
+                status.text="Found \${found.size} possible matches. Choose the right document."
+                AlertDialog.Builder(this).setTitle("Matching WhatsApp documents").setItems(found.map { it.first }.toTypedArray()) { _,which ->
+                    openWhatsAppFile(found[which].second)
                 }.setNegativeButton("Close",null).show()
             }
         }.start()
     }
 
-    private fun collectPdfFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
-        if(depth>10 || out.size>=250) return
+    private fun collectSearchableFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
+        if(depth>12 || out.size>=500) return
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parentId)
         val projection=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
         try { contentResolver.query(children,projection,null,null,DocumentsContract.Document.COLUMN_LAST_MODIFIED+" DESC")?.use { cur ->
             val idCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val mimeCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            while(cur.moveToNext() && out.size<250) {
+            while(cur.moveToNext() && out.size<500) {
                 val id=cur.getString(idCol) ?: continue
-                val name=cur.getString(nameCol) ?: "WhatsApp PDF"
+                val name=cur.getString(nameCol) ?: "WhatsApp document"
                 val mime=cur.getString(mimeCol) ?: ""
-                if(mime==DocumentsContract.Document.MIME_TYPE_DIR) collectPdfFiles(tree,id,depth+1,out)
-                else if(mime=="application/pdf" || name.lowercase(Locale.ROOT).endsWith(".pdf"))
+                if(mime==DocumentsContract.Document.MIME_TYPE_DIR) collectSearchableFiles(tree,id,depth+1,out)
+                else if(mime=="application/pdf" || mime.startsWith("image/") ||
+                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic)$")))
                     out.add(name to DocumentsContract.buildDocumentUriUsingTree(tree,id))
             }
         } } catch (_:Exception) {}
