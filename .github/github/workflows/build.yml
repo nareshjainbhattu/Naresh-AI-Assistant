@@ -1,0 +1,39 @@
+name: Build Naresh AI Assistant
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y unzip
+
+      - name: Extract Android project
+        run: |
+          mkdir project
+          unzip NareshAI-Universal-App-Launcher-Source-v2.zip -d project
+          cd project/NareshAI-Native-Android-Project
+          gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Naresh-AI-Assistant-APK
+          path: project/NareshAI-Native-Android-Project/app/build/outputs/apk/debug/app-debug.apk
