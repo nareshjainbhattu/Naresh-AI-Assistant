@@ -47,8 +47,6 @@ class MainActivity : Activity() {
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
         list=ListView(this).apply { dividerHeight=1; setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
         layout.addView(title); layout.addView(sub); layout.addView(input,LinearLayout.LayoutParams(-1,-2)); layout.addView(row)
-        val access = Button(this).apply { text="Enable Assistant Accessibility"; setOnClickListener { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); status.text="Enable Naresh AI Assistant in Accessibility settings, then return here." } }
-        layout.addView(access, LinearLayout.LayoutParams(-1,-2))
         layout.addView(status); layout.addView(search,LinearLayout.LayoutParams(-1,-2)); layout.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         setContentView(layout)
     }
