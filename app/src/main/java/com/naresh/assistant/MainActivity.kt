@@ -213,19 +213,79 @@ class MainActivity : Activity() {
             prefs.getString("whatsapp_tree",null)?.let { Uri.parse(it) },
             prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
         )
-        if(roots.isEmpty()) { status.text="Select WhatsApp and WhatsApp Business Media folders first."; showWhatsAppSources(); return }
-        waFiles.clear()
-        roots.forEach { root -> scanWhatsAppFolder(root,DocumentsContract.getTreeDocumentId(root),0) }
-        if(waFiles.isEmpty()) { status.text="इस फ़ोल्डर में फोटो या PDF नहीं मिली।"; return }
-        val labels=waFiles.map { it.first }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("WhatsApp files").setItems(labels) { _,which ->
-            val item=waFiles[which]
-            AlertDialog.Builder(this).setTitle(item.first).setItems(arrayOf("Open","Share / Send","Save a copy")) { _,action ->
-                when(action) { 0 -> openWhatsAppFile(item.second); 1 -> shareWhatsAppFile(item.second); 2 -> saveWhatsAppFile(item.second,item.first) }
-            }.setNegativeButton("Cancel",null).show()
-        }.setNegativeButton("Close",null).show()
-        status.text="Found " + waFiles.size + " WhatsApp image/PDF files."
+        if(roots.isEmpty()) { status.text="Select WhatsApp Media folders first."; showWhatsAppSources(); return }
+        val box=EditText(this).apply { hint="Example: Archer Circuits International GST"; setSingleLine(false); minLines=2 }
+        AlertDialog.Builder(this).setTitle("Search WhatsApp documents")
+            .setMessage("Enter a company name, invoice, GST, or words written inside the PDF.")
+            .setView(box)
+            .setPositiveButton("Search") { _,_ -> runDocumentSearch(box.text.toString().trim(),roots) }
+            .setNegativeButton("Cancel",null).show()
     }
+
+    private fun runDocumentSearch(query:String,roots:List<Uri>) {
+        if(query.isBlank()) { status.text="Please enter what document you need."; return }
+        status.text="Searching WhatsApp PDFs and reading their pages…"
+        Thread {
+            val found=mutableListOf<Pair<String,Uri>>()
+            val candidates=mutableListOf<Pair<String,Uri>>()
+            roots.forEach { root -> collectPdfFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
+            val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
+                com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+            val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }
+            for(item in candidates.take(250)) {
+                var body=""
+                try {
+                    contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
+                        android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                            for(pageIndex in 0 until minOf(renderer.pageCount,12)) {
+                                renderer.openPage(pageIndex).use { page ->
+                                    val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
+                                    page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
+                                    body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
+                                    bitmap.recycle()
+                                }
+                            }
+                        }
+                    }
+                } catch (_:Exception) {}
+                val haystack=(item.first+" "+body).lowercase(Locale.ROOT)
+                val hits=terms.count { haystack.contains(it) }
+                if(hits>=minOf(terms.size,2)) found.add(item)
+            }
+            recognizer.close()
+            runOnUiThread {
+                if(found.isEmpty()) { status.text="No matching PDF found. Try a shorter company name or keyword."; return@runOnUiThread }
+                status.text="Found ${found.size} matching PDFs."
+                AlertDialog.Builder(this).setTitle("Matching WhatsApp PDFs").setItems(found.map { it.first }.toTypedArray()) { _,which ->
+                    val item=found[which]
+                    AlertDialog.Builder(this).setTitle(item.first).setItems(arrayOf("Open PDF","Share / Send","Save a copy")) { _,action ->
+                        when(action) { 0 -> openWhatsAppFile(item.second); 1 -> shareWhatsAppFile(item.second); 2 -> saveWhatsAppFile(item.second,item.first) }
+                    }.setNegativeButton("Cancel",null).show()
+                }.setNegativeButton("Close",null).show()
+            }
+        }.start()
+    }
+
+    private fun collectPdfFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
+        if(depth>10 || out.size>=250) return
+        val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parentId)
+        val projection=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
+        try { contentResolver.query(children,projection,null,null,DocumentsContract.Document.COLUMN_LAST_MODIFIED+" DESC")?.use { cur ->
+            val idCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while(cur.moveToNext() && out.size<250) {
+                val id=cur.getString(idCol) ?: continue
+                val name=cur.getString(nameCol) ?: "WhatsApp PDF"
+                val mime=cur.getString(mimeCol) ?: ""
+                if(mime==DocumentsContract.Document.MIME_TYPE_DIR) collectPdfFiles(tree,id,depth+1,out)
+                else if(mime=="application/pdf" || name.lowercase(Locale.ROOT).endsWith(".pdf"))
+                    out.add(name to DocumentsContract.buildDocumentUriUsingTree(tree,id))
+            }
+        } } catch (_:Exception) {}
+    }
+
     private fun scanWhatsAppFolder(tree:Uri,parentId:String,depth:Int) {
         if(depth>8 || waFiles.size>=500) return
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parentId)
