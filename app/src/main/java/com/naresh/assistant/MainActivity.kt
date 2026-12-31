@@ -225,6 +225,14 @@ class MainActivity : Activity() {
 
     private fun openDialerWithSim(contactName: String, phone: String, requestedSlot: Int?) {
         var intent = Intent(Intent.ACTION_CALL, android.net.Uri.fromParts("tel", phone, null))
+        if (requestedSlot != null && checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            pendingCallPhone = phone
+            pendingCallContact = contactName
+            pendingSimSlot = requestedSlot
+            requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 44)
+            status.text = "Allow phone state access to identify SIM $requestedSlot."
+            return
+        }
         if (requestedSlot != null) {
             try {
                 val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
@@ -285,6 +293,17 @@ class MainActivity : Activity() {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && phone != null && contact != null) {
                 openDialerWithSim(contact, phone, sim)
             } else status.text = "Phone permission was not granted; no call was placed."
+        }
+        if (requestCode == 44) {
+            val phone = pendingCallPhone
+            val contact = pendingCallContact
+            val sim = pendingSimSlot
+            pendingCallPhone = null
+            pendingCallContact = null
+            pendingSimSlot = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && phone != null && contact != null) {
+                openDialerWithSim(contact, phone, sim)
+            } else status.text = "Phone state permission was not granted; SIM could not be identified."
         }
     }
 
