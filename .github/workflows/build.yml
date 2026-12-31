@@ -50,8 +50,12 @@ jobs:
           from pathlib import Path
           p=Path("project/NareshAI-Native-Android-Project/app/src/main/AndroidManifest.xml")
           s=p.read_text()
-          if "android.permission.READ_CONTACTS" not in s:
-              s=s.replace("<application", '    <uses-permission android:name="android.permission.READ_CONTACTS" />\\n    <application', 1)
+          changed=False
+          for permission in ["android.permission.READ_CONTACTS", "android.permission.READ_PHONE_STATE"]:
+              if permission not in s:
+                  s=s.replace("<application", f'    <uses-permission android:name="{permission}" />\\n    <application', 1)
+                  changed=True
+          if changed:
               p.write_text(s)
           PY
 
