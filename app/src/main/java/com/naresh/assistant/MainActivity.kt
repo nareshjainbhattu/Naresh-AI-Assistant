@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private var visibleApps: List<AppEntry> = emptyList()
     private var pendingCallName: String? = null
     private var pendingSimSlot: Int? = null
+    private var pendingCallPhone: String? = null
+    private var pendingCallContact: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -217,7 +219,7 @@ class MainActivity : Activity() {
 
 
     private fun openDialerWithSim(contactName: String, phone: String, requestedSlot: Int?) {
-        val intent = Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", phone, null))
+        var intent = Intent(Intent.ACTION_CALL, android.net.Uri.fromParts("tel", phone, null))
         if (requestedSlot != null) {
             try {
                 val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
@@ -226,21 +228,33 @@ class MainActivity : Activity() {
                     val label = telecom.getPhoneAccount(handle)?.label?.toString().orEmpty().lowercase(Locale.ROOT)
                     val id = handle.id.lowercase(Locale.ROOT)
                     label.contains("sim $requestedSlot") || label.contains("sim$requestedSlot") ||
-                        id.contains("sim$requestedSlot") || id.endsWith(":$requestedSlot")
+                        id == requestedSlot.toString() || id.endsWith(":$requestedSlot") ||
+                        id.endsWith("/$requestedSlot")
                 }
-                if (matching != null) {
-                    intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, matching)
-                    status.text = "Opening dialer for $contactName using SIM $requestedSlot. Review and tap Call."
-                } else {
-                    status.text = "SIM $requestedSlot could not be selected automatically. Choose the SIM in the dialer."
+                if (matching == null) {
+                    status.text = "Could not safely identify SIM $requestedSlot on this phone. No call was placed."
+                    return
                 }
-            } catch (_: Exception) {
-                status.text = "Choose SIM $requestedSlot in the dialer before calling $contactName."
+                intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, matching)
+            } catch (e: Exception) {
+                status.text = "Could not select SIM $requestedSlot. No call was placed."
+                return
             }
-        } else {
-            status.text = "Opening dialer for $contactName. Review the SIM and tap Call."
         }
-        startActivity(intent)
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            pendingCallPhone = phone
+            pendingCallContact = contactName
+            pendingSimSlot = requestedSlot
+            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 43)
+            status.text = "Allow phone permission to place the call."
+            return
+        }
+        try {
+            startActivity(intent)
+            status.text = "Calling $contactName."
+        } catch (e: Exception) {
+            status.text = "Could not place call: ${e.localizedMessage}"
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -252,6 +266,17 @@ class MainActivity : Activity() {
             pendingSimSlot = null
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && name != null) findContactAndDial(name, sim)
             else status.text = "Contacts permission is needed to find a person by name."
+        }
+        if (requestCode == 43) {
+            val phone = pendingCallPhone
+            val contact = pendingCallContact
+            val sim = pendingSimSlot
+            pendingCallPhone = null
+            pendingCallContact = null
+            pendingSimSlot = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && phone != null && contact != null) {
+                openDialerWithSim(contact, phone, sim)
+            } else status.text = "Phone permission was not granted; no call was placed."
         }
     }
 
