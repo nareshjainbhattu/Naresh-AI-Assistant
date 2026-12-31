@@ -1,90 +1,81 @@
 name: Build Naresh AI Assistant
-
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found under $SDK_ROOT"
-            echo "Available SDK directories:"
-            ls -la "$SDK_ROOT" || true
-            exit 1
-          fi
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK packages
-        run: |
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Extract Android project
+      - name: Extract project and apply app updates
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p project
           unzip -o NareshAI-Universal-App-Launcher-Source-v2-2.zip -d project
-          find project -maxdepth 3 -name build.gradle.kts -print
-          cp app/src/main/java/com/naresh/assistant/MainActivity.kt project/NareshAI-Native-Android-Project/app/src/main/java/com/naresh/assistant/MainActivity.kt
+          APP="project/NareshAI-Native-Android-Project/app"
+          mkdir -p "$APP/src/main/java/com/naresh/assistant" "$APP/src/main/res/xml"
+          cp app/src/main/java/com/naresh/assistant/MainActivity.kt "$APP/src/main/java/com/naresh/assistant/MainActivity.kt"
+          cp app/src/main/java/com/naresh/assistant/WhatsAppAccessibilityService.kt "$APP/src/main/java/com/naresh/assistant/WhatsAppAccessibilityService.kt"
           python3 - <<'PY'
           from pathlib import Path
           p=Path("project/NareshAI-Native-Android-Project/app/src/main/AndroidManifest.xml")
           s=p.read_text()
-          changed=False
-          for permission in ["android.permission.READ_CONTACTS", "android.permission.READ_PHONE_STATE", "android.permission.CALL_PHONE"]:
-              if permission not in s:
-                  s=s.replace("<application", f'    <uses-permission android:name="{permission}" />\n    <application', 1)
-                  changed=True
+          for permission in ("android.permission.READ_CONTACTS","android.permission.READ_PHONE_STATE","android.permission.CALL_PHONE"):
+              tag=f'<uses-permission android:name="{permission}" />'
+              if tag not in s:
+                  s=s.replace("<application", tag+"\n    <application",1)
           service='''        <service
-            android:name=".WhatsAppAccessibilityService"
-            android:label="Naresh AI WhatsApp Reader"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/naresh_accessibility_service" />
-        </service>
-'''
+                    android:name=".WhatsAppAccessibilityService"
+                    android:label="Naresh AI WhatsApp Reader"
+                    android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                    android:exported="true">
+                    <intent-filter>
+                        <action android:name="android.accessibilityservice.AccessibilityService" />
+                    </intent-filter>
+                    <meta-data
+                        android:name="android.accessibilityservice"
+                        android:resource="@xml/naresh_accessibility_service" />
+                </service>
+          '''
           if "WhatsAppAccessibilityService" not in s:
-              s=s.replace("</application>", service + "</application>")
+              s=s.replace("</application>",service+"</application>")
           p.write_text(s)
-          x=Path("project/NareshAI-Native-Android-Project/app/src/main/res/xml")
-          x.mkdir(parents=True, exist_ok=True)
-          (x/"naresh_accessibility_service.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:notificationTimeout="100"
-    android:canRetrieveWindowContent="true"
-    android:description="@string/app_name" />
-''')
+          x=Path("project/NareshAI-Native-Android-Project/app/src/main/res/xml/naresh_accessibility_service.xml")
+          x.parent.mkdir(parents=True,exist_ok=True)
+          x.write_text('''<?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="100"
+              android:canRetrieveWindowContent="true"
+              android:description="@string/app_name" />
+          ''')
           PY
-          cp app/src/main/java/com/naresh/assistant/WhatsAppAccessibilityService.kt project/NareshAI-Native-Android-Project/app/src/main/java/com/naresh/assistant/WhatsAppAccessibilityService.kt
 
-      - name: Align Java and Kotlin JVM targets
+      - name: Align Java and Kotlin targets
+        shell: bash
         run: |
           cd project/NareshAI-Native-Android-Project
           cat >> app/build.gradle.kts <<'EOF'
@@ -95,18 +86,15 @@ jobs:
                   targetCompatibility = JavaVersion.VERSION_17
               }
           }
-
           tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
+              kotlinOptions { jvmTarget = "17" }
           }
           EOF
 
       - name: Build APK
         run: |
           cd project/NareshAI-Native-Android-Project
-          gradle assembleDebug
+          gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
