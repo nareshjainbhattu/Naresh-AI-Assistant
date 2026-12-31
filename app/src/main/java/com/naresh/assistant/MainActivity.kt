@@ -141,17 +141,22 @@ class MainActivity : Activity() {
         var raw = norm(command)
         raw = raw.replace(Regex("^(?:open|launch|start) (?:the )?(?:phone|dialer) app and "), "")
             .replace(Regex("^(?:mujhe )?(?:phone app )?"), "")
+        val simOne = Regex("\\b(?:from )?sim ?(?:1|one|won|van)(?: se)?\\b")
+        val simTwo = Regex("\\b(?:from )?sim ?(?:2|two|too|do)(?: se)?\\b")
         val simSlot = when {
-            Regex("\\b(?:from )?sim ?1\\b").containsMatchIn(raw) || raw.contains("पहली सिम") || raw.contains("सिम एक") -> 1
-            Regex("\\b(?:from )?sim ?2\\b").containsMatchIn(raw) || raw.contains("दूसरी सिम") || raw.contains("सिम दो") -> 2
+            simOne.containsMatchIn(raw) || raw.contains("पहली सिम") || raw.contains("सिम एक") -> 1
+            simTwo.containsMatchIn(raw) || raw.contains("दूसरी सिम") || raw.contains("सिम दो") -> 2
             else -> null
         }
-        raw = raw.replace(Regex("\\s+(?:from )?sim ?[12]\\b"), "")
-            .replace(" पहली सिम", "").replace(" दूसरी सिम", "").replace(" सिम एक", "").replace(" सिम दो", "").trim()
+        raw = raw.replace(simOne, " ").replace(simTwo, " ")
+            .replace("पहली सिम", " ").replace("दूसरी सिम", " ")
+            .replace("सिम एक", " ").replace("सिम दो", " ").trim()
         val patterns = listOf(
             Regex("^(?:please )?call to (.+)$"),
             Regex("^(?:please )?call (.+)$"),
             Regex("^(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
+            Regex("^(.+?)\\s+(?:ko|to)\\s+call$"),
+            Regex("^(.+?)\\s+(?:from )?sim ?(?:1|one|won|van|2|two|too|do)$"),
             Regex("^(?:कॉल करो|कॉल लगाओ|फोन करो)\\s+(.+)$"),
             Regex("^(.+?)\\s+को\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$")
         )
