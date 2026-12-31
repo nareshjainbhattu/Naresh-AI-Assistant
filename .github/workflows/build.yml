@@ -53,7 +53,7 @@ jobs:
           changed=False
           for permission in ["android.permission.READ_CONTACTS", "android.permission.READ_PHONE_STATE", "android.permission.CALL_PHONE"]:
               if permission not in s:
-                  s=s.replace("<application", f'    <uses-permission android:name="{permission}" />\\n    <application', 1)
+                  s=s.replace("<application", f'    <uses-permission android:name="{permission}" />\n    <application', 1)
                   changed=True
           service='''        <service
             android:name=".WhatsAppAccessibilityService"
