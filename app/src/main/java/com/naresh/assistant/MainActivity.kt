@@ -137,9 +137,11 @@ class MainActivity : Activity() {
         val raw = norm(command)
         val patterns = listOf(
             Regex("^(?:please )?(?:call|phone|dial) (.+)$"),
+            Regex("^(?:mujhe |please )?(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
             Regex("^(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
-            Regex("^(.+?)\\s+(?:ko|को)\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$"),
-            Regex("^(?:कॉल करो|कॉल लगाओ|फोन करो)\\s+(.+)$")
+            Regex("^(?:कॉल करो|कॉल लगाओ|फोन करो)\\s+(.+)$"),
+            Regex("^(.+?)\\s+को\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$"),
+            Regex("^(.+?)\\s+(?:को कॉल करो|को फोन करो|को कॉल लगाओ)$")
         )
         val name = patterns.firstNotNullOfOrNull { pattern ->
             pattern.matchEntire(raw)?.groupValues?.getOrNull(1)?.trim()
@@ -170,8 +172,15 @@ class MainActivity : Activity() {
                 while (cursor.moveToNext()) {
                     val n = cursor.getString(ni) ?: continue
                     val p = cursor.getString(pi) ?: continue
-                    if (similarity(latinize(name), latinize(n)) >= 0.48 ||
-                        latinize(n).contains(latinize(name)) || latinize(name).contains(latinize(n))) {
+                    val query = norm(latinize(name))
+                    val contact = norm(latinize(n))
+                    val queryTokens = query.split(" ").filter { it.length > 1 }
+                    val contactTokens = contact.split(" ").filter { it.length > 1 }
+                    val tokenHits = queryTokens.count { q -> contactTokens.any { c -> c == q || c.startsWith(q) || q.startsWith(c) } }
+                    val tokenScore = tokenHits.toDouble() / maxOf(queryTokens.size, 1)
+                    val nameScore = similarity(query, contact)
+                    if (contact == query || contact.contains(query) || query.contains(contact) ||
+                        tokenScore >= 0.6 || nameScore >= 0.68) {
                         if (matches.none { it.second == p }) matches.add(n to p)
                     }
                 }
