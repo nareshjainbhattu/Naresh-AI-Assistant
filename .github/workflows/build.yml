@@ -45,6 +45,7 @@ jobs:
           mkdir -p project
           unzip -o NareshAI-Universal-App-Launcher-Source-v2-2.zip -d project
           find project -maxdepth 3 -name build.gradle.kts -print
+          cp app/src/main/java/com/naresh/assistant/MainActivity.kt project/NareshAI-Native-Android-Project/app/src/main/java/com/naresh/assistant/MainActivity.kt
 
       - name: Align Java and Kotlin JVM targets
         run: |
