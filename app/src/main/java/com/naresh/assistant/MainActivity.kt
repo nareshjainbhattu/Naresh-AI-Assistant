@@ -172,7 +172,7 @@ class MainActivity : Activity() {
             prefs.getString("whatsapp_tree",null)?.let { Uri.parse(it) },
             prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
         )
-        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|pdf|file|document|gst|certificate|invoice|bill|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|ka|ki|ke|the|a|an)\\b")," ")
+        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|opened|the|a|an|my|this|that|pdf|file|document|documents|gst|certificate|certificates|invoice|bill|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|ka|ki|ke|hai|do|de|dena|kar|karo)\\b")," ")
             .replace(Regex("\\s+")," ").trim()
         if(roots.isEmpty()) { status.text="Select WhatsApp Media folders first."; showWhatsAppSources() }
         else if(query.isBlank()) searchWhatsAppFiles() else runDocumentSearch(query,roots)
@@ -263,13 +263,16 @@ class MainActivity : Activity() {
             }
             recognizer.close()
             runOnUiThread {
-                if(found.isEmpty()) { status.text="No matching PDF found. Try a shorter company name or keyword."; return@runOnUiThread }
-                status.text="Found ${found.size} matching PDFs."
+                if(found.isEmpty()) { status.text="No matching PDF found in the selected WhatsApp folders. Check that you selected WhatsApp Media (including WhatsApp Documents), then try the company name only."; return@runOnUiThread }
+                if(found.size==1) {
+                    status.text="Opening matching PDF: ${found[0].first}"
+                    openWhatsAppFile(found[0].second)
+                    return@runOnUiThread
+                }
+                status.text="Found ${found.size} matching PDFs. Choose the correct one."
                 AlertDialog.Builder(this).setTitle("Matching WhatsApp PDFs").setItems(found.map { it.first }.toTypedArray()) { _,which ->
                     val item=found[which]
-                    AlertDialog.Builder(this).setTitle(item.first).setItems(arrayOf("Open PDF","Share / Send","Save a copy")) { _,action ->
-                        when(action) { 0 -> openWhatsAppFile(item.second); 1 -> shareWhatsAppFile(item.second); 2 -> saveWhatsAppFile(item.second,item.first) }
-                    }.setNegativeButton("Cancel",null).show()
+                    openWhatsAppFile(item.second)
                 }.setNegativeButton("Close",null).show()
             }
         }.start()
