@@ -135,11 +135,16 @@ class MainActivity : Activity() {
     // Resolve a spoken contact name, then open the system dialer for user-confirmed calling.
     private fun handleCallRequest(command: String): Boolean {
         val raw = norm(command)
-        val prefixes = listOf("call ", "phone ", "dial ", "कॉल करो ", "कॉल लगाओ ", "फोन करो ", "ko call karo ", "ko phone karo ")
-        val prefix = prefixes.firstOrNull { raw.startsWith(it) } ?: return false
-        val name = raw.removePrefix(prefix).trim()
-            .removeSuffix(" ko").removeSuffix(" को").trim()
-        if (name.isBlank()) { status.text = "Whom should I call?"; return true }
+        val patterns = listOf(
+            Regex("^(?:please )?(?:call|phone|dial) (.+)$"),
+            Regex("^(.+?)\\s+(?:ko|to)\\s+(?:call|phone)\\s+(?:karo|kar do|lagao|laga do)$"),
+            Regex("^(.+?)\\s+(?:ko|को)\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$"),
+            Regex("^(?:कॉल करो|कॉल लगाओ|फोन करो)\\s+(.+)$")
+        )
+        val name = patterns.firstNotNullOfOrNull { pattern ->
+            pattern.matchEntire(raw)?.groupValues?.getOrNull(1)?.trim()
+        }?.trim(' ', '.', ',', '!', '?')
+        if (name.isNullOrBlank()) return false
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingCallName = name
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 42)
