@@ -63,7 +63,7 @@ class MainActivity : Activity() {
         voicePanel.addView(speakHint)
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
-        val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { chooseWhatsAppFolder() } }
+        val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
         status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
@@ -170,10 +170,26 @@ class MainActivity : Activity() {
         if (!listOf("file","photo","image","pdf","document","media","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट").any { q.contains(it) }) return false
         searchWhatsAppFiles(); return true
     }
-    private fun chooseWhatsAppFolder() {
+    private fun showWhatsAppSources() {
+        val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
+        val options=arrayOf(
+            if(prefs.contains("whatsapp_tree")) "WhatsApp folder ✓ (change)" else "Select WhatsApp folder",
+            if(prefs.contains("whatsapp_business_tree")) "WhatsApp Business folder ✓ (change)" else "Select WhatsApp Business folder",
+            "Show files from selected folders"
+        )
+        AlertDialog.Builder(this).setTitle("WhatsApp media folders").setItems(options) { _,which ->
+            when(which) {
+                0 -> chooseWhatsAppFolder(71,"WhatsApp")
+                1 -> chooseWhatsAppFolder(73,"WhatsApp Business")
+                2 -> searchWhatsAppFiles()
+            }
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun chooseWhatsAppFolder(requestCode:Int,label:String) {
         val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        startActivityForResult(i,71)
+        status.text="Select the $label Media folder (including Sent files)."
+        startActivityForResult(i,requestCode)
     }
     @Deprecated("Legacy activity result")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
@@ -182,18 +198,24 @@ class MainActivity : Activity() {
             val dest=data?.data; val src=pendingSaveUri; pendingSaveUri=null
             if(dest!=null && src!=null) try { contentResolver.openInputStream(src)?.use { input -> contentResolver.openOutputStream(dest)?.use { output -> input.copyTo(output) } }; status.text="File saved." } catch(ex:Exception) { status.text="Save failed." }
         }
-        if(requestCode==71 && resultCode==RESULT_OK) {
+        if((requestCode==71 || requestCode==73) && resultCode==RESULT_OK) {
             val uri=data?.data ?: return
             val flags=data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             try { contentResolver.takePersistableUriPermission(uri,flags) } catch (_:Exception) {}
-            getSharedPreferences("naresh_assistant",MODE_PRIVATE).edit().putString("whatsapp_tree",uri.toString()).apply()
-            searchWhatsAppFiles(uri)
+            val key=if(requestCode==71) "whatsapp_tree" else "whatsapp_business_tree"
+            getSharedPreferences("naresh_assistant",MODE_PRIVATE).edit().putString(key,uri.toString()).apply()
+            searchWhatsAppFiles()
         }
     }
-    private fun searchWhatsAppFiles(tree:Uri?=null) {
-        val root=tree ?: getSharedPreferences("naresh_assistant",MODE_PRIVATE).getString("whatsapp_tree",null)?.let { Uri.parse(it) }
-        if(root==null) { status.text="पहली बार WhatsApp Files दबाकर WhatsApp Media folder चुनें।"; chooseWhatsAppFolder(); return }
-        waFiles.clear(); scanWhatsAppFolder(root,DocumentsContract.getTreeDocumentId(root),0)
+    private fun searchWhatsAppFiles() {
+        val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
+        val roots=listOfNotNull(
+            prefs.getString("whatsapp_tree",null)?.let { Uri.parse(it) },
+            prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
+        )
+        if(roots.isEmpty()) { status.text="Select WhatsApp and WhatsApp Business Media folders first."; showWhatsAppSources(); return }
+        waFiles.clear()
+        roots.forEach { root -> scanWhatsAppFolder(root,DocumentsContract.getTreeDocumentId(root),0) }
         if(waFiles.isEmpty()) { status.text="इस फ़ोल्डर में फोटो या PDF नहीं मिली।"; return }
         val labels=waFiles.map { it.first }.toTypedArray()
         AlertDialog.Builder(this).setTitle("WhatsApp files").setItems(labels) { _,which ->
