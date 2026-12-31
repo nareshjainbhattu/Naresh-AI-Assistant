@@ -65,14 +65,18 @@ class MainActivity : Activity() {
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { chooseWhatsAppFolder() } }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
-        layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(row,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
         status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
         list=ListView(this).apply { dividerHeight=1; setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
-        layout.addView(title); layout.addView(sub); layout.addView(input,LinearLayout.LayoutParams(-1,-2)); layout.addView(row)
-        layout.addView(status); layout.addView(search,LinearLayout.LayoutParams(-1,-2)); layout.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        layout.addView(title)
+        layout.addView(sub)
+        layout.addView(input,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(row,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(status)
+        layout.addView(search,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         setContentView(layout)
     }
 
