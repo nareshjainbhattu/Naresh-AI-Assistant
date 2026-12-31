@@ -166,13 +166,26 @@ class MainActivity : Activity() {
 
     private fun handleWhatsAppRequest(command: String): Boolean {
         val q = norm(command)
-        if (!listOf("file","photo","image","pdf","document","media","gst","invoice","certificate","statement","bill","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल").any { q.contains(it) }) return false
+        // Treat spoken document requests as file searches, not app-launch requests.
+        // Keep this generic: identity, tax, banking, education and business documents.
+        val documentWords = listOf(
+            "file","files","photo","image","pdf","document","documents","media",
+            "gst","invoice","certificate","statement","bill","receipt","report",
+            "aadhaar","aadhar","adhar","आधार","आधार कार्ड","pan","पैन","passport","पासपोर्ट",
+            "driving licence","driving license","license","licence","voter id","voter",
+            "cheque","check","bank","insurance","policy","marksheet","degree","resume",
+            "फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल","रसीद","पासबुक"
+        )
+        val hasDocumentIntent = documentWords.any { q.contains(it) } ||
+            Regex("(?i)\\b(open|find|search|show|get|send|share)\\b.*\\b(my|the|this)\\b").containsMatchIn(q) ||
+            listOf("खोल","ढूंढ","ढूँढ","दिखा","निकाल","भेज").any { q.contains(it) }
+        if (!hasDocumentIntent) return false
         val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
         val roots=listOfNotNull(
             prefs.getString("whatsapp_tree",null)?.let { Uri.parse(it) },
             prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
         )
-        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|opened|the|a|an|my|this|that|pdf|file|document|documents|gst|certificate|certificates|invoice|bill|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|ka|ki|ke|hai|do|de|dena|kar|karo)\\b")," ")
+        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|opened|get|give|bring|send|share|my|me|the|a|an|this|that|pdf|file|files|document|documents|gst|certificate|certificates|invoice|bill|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|mera|meri|mere|ka|ki|ke|hai|do|de|dena|kar|karo)\\b")," ")
             .replace(Regex("\\s+")," ").trim()
         if(roots.isEmpty()) { status.text="Select WhatsApp Media folders first."; showWhatsAppSources() }
         else if(query.isBlank()) searchWhatsAppFiles() else runDocumentSearch(query,roots)
