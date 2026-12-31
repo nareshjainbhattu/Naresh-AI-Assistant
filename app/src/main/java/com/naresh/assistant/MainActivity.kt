@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
+import android.telecom.TelecomManager
 import android.app.AlertDialog
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -23,6 +24,7 @@ class MainActivity : Activity() {
     data class AppEntry(val label: String, val packageName: String)
     private var visibleApps: List<AppEntry> = emptyList()
     private var pendingCallName: String? = null
+    private var pendingSimSlot: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,21 +145,29 @@ class MainActivity : Activity() {
             Regex("^(.+?)\\s+को\\s+(?:कॉल|फोन)\\s+(?:करो|कर दो|लगाओ|लगा दो)$"),
             Regex("^(.+?)\\s+(?:को कॉल करो|को फोन करो|को कॉल लगाओ)$")
         )
+        val simSlot = when {
+            Regex("\\b(?:from )?sim ?1\\b").containsMatchIn(raw) || raw.contains("पहली सिम") || raw.contains("सिम एक") -> 1
+            Regex("\\b(?:from )?sim ?2\\b").containsMatchIn(raw) || raw.contains("दूसरी सिम") || raw.contains("सिम दो") -> 2
+            else -> null
+        }
+        val withoutSim = raw.replace(Regex("\\s+(?:from )?sim ?[12]\\b"), "")
+            .replace(" पहली सिम", "").replace(" दूसरी सिम", "").replace(" सिम एक", "").replace(" सिम दो", "").trim()
         val name = patterns.firstNotNullOfOrNull { pattern ->
-            pattern.matchEntire(raw)?.groupValues?.getOrNull(1)?.trim()
+            pattern.matchEntire(withoutSim)?.groupValues?.getOrNull(1)?.trim()
         }?.trim(' ', '.', ',', '!', '?')
         if (name.isNullOrBlank()) return false
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingCallName = name
+            pendingSimSlot = simSlot
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 42)
             status.text = "Allow Contacts access to find $name."
             return true
         }
-        findContactAndDial(name)
+        findContactAndDial(name, simSlot)
         return true
     }
 
-    private fun findContactAndDial(name: String) {
+    private fun findContactAndDial(name: String, simSlot: Int? = null) {
         val matches = mutableListOf<Pair<String, String>>()
         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val projection = arrayOf(
@@ -199,19 +209,48 @@ class MainActivity : Activity() {
             .setTitle("Choose contact to call")
             .setItems(labels) { _, which ->
                 val phone = ranked[which].second
-                status.text = "Opening dialer for ${ranked[which].first}. Review and tap Call."
-                startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", phone, null)))
+                openDialerWithSim(ranked[which].first, phone, simSlot)
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+
+    private fun openDialerWithSim(contactName: String, phone: String, requestedSlot: Int?) {
+        val intent = Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", phone, null))
+        if (requestedSlot != null) {
+            try {
+                val telecom = getSystemService(TELECOM_SERVICE) as TelecomManager
+                val accounts = telecom.callCapablePhoneAccounts
+                val matching = accounts.firstOrNull { handle ->
+                    val label = telecom.getPhoneAccount(handle)?.label?.toString().orEmpty().lowercase(Locale.ROOT)
+                    val id = handle.id.lowercase(Locale.ROOT)
+                    label.contains("sim $requestedSlot") || label.contains("sim$requestedSlot") ||
+                        id.contains("sim$requestedSlot") || id.endsWith(":$requestedSlot")
+                }
+                if (matching != null) {
+                    intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, matching)
+                    status.text = "Opening dialer for $contactName using SIM $requestedSlot. Review and tap Call."
+                } else {
+                    status.text = "SIM $requestedSlot could not be selected automatically. Choose the SIM in the dialer."
+                }
+            } catch (_: Exception) {
+                status.text = "Choose SIM $requestedSlot in the dialer before calling $contactName."
+            }
+        } else {
+            status.text = "Opening dialer for $contactName. Review the SIM and tap Call."
+        }
+        startActivity(intent)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 42) {
             val name = pendingCallName
+            val sim = pendingSimSlot
             pendingCallName = null
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && name != null) findContactAndDial(name)
+            pendingSimSlot = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && name != null) findContactAndDial(name, sim)
             else status.text = "Contacts permission is needed to find a person by name."
         }
     }
