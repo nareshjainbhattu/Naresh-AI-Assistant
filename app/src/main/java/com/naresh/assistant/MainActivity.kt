@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
         status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
-        list=ListView(this).apply { dividerHeight=1; setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
+        list=ListView(this).apply { dividerHeight=1; divider=android.graphics.drawable.ColorDrawable(0xFF334155.toInt()); setBackgroundColor(0xFF142238.toInt()); setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
         layout.addView(title)
         layout.addView(sub)
         layout.addView(input,LinearLayout.LayoutParams(-1,-2))
@@ -134,7 +134,18 @@ class MainActivity : Activity() {
             val appForms=forms(app.label) + forms(app.packageName.substringAfterLast('.'))
             queryForms.any { query -> appForms.any { candidate -> candidate.contains(query) || query.contains(candidate) } }
         }
-        list.adapter=ArrayAdapter(this, android.R.layout.simple_list_item_1, visibleApps.map { it.label })
+        list.adapter=object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, visibleApps.map { it.label }) {
+            override fun getView(position:Int, convertView:android.view.View?, parent:android.view.ViewGroup):android.view.View {
+                val row=super.getView(position,convertView,parent)
+                (row as? TextView)?.apply {
+                    setTextColor(0xFFF1F5F9.toInt())
+                    textSize=16f
+                    setPadding(24,22,18,22)
+                    setBackgroundColor(0xFF142238.toInt())
+                }
+                return row
+            }
+        }
     }
 
     private fun commandName(command: String): String {
