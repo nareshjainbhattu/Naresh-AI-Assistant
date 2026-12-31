@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
+import android.provider.DocumentsContract
+import android.net.Uri
 import android.telecom.TelecomManager
 import android.app.AlertDialog
 import android.os.Bundle
@@ -27,6 +29,8 @@ class MainActivity : Activity() {
     private var pendingSimSlot: Int? = null
     private var pendingCallPhone: String? = null
     private var pendingCallContact: String? = null
+    private val waFiles = mutableListOf<Pair<String, Uri>>()
+    private var pendingSaveUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +53,9 @@ class MainActivity : Activity() {
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Open"; setOnClickListener { handle(input.text.toString()) } }
         val mic=Button(this).apply { text="🎙 Speak"; setOnClickListener { listen() } }
+        val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { chooseWhatsAppFolder() } }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f)); row.addView(mic,LinearLayout.LayoutParams(0,-2,1f))
+        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
         status=TextView(this).apply { text="Loading installed apps…"; setTextColor(mint); textSize=13f; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
         list=ListView(this).apply { dividerHeight=1; setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
@@ -137,6 +143,78 @@ class MainActivity : Activity() {
 
 
     // Resolve a spoken contact name, then open the system dialer for user-confirmed calling.
+
+    private fun handleWhatsAppRequest(command: String): Boolean {
+        val q = norm(command)
+        if (!(q.contains("whatsapp") || q.contains("व्हाट्सएप") || q.contains("whats app"))) return false
+        if (!listOf("file","photo","image","pdf","document","media","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट").any { q.contains(it) }) return false
+        searchWhatsAppFiles(); return true
+    }
+    private fun chooseWhatsAppFolder() {
+        val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        startActivityForResult(i,71)
+    }
+    @Deprecated("Legacy activity result")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==72 && resultCode==RESULT_OK) {
+            val dest=data?.data; val src=pendingSaveUri; pendingSaveUri=null
+            if(dest!=null && src!=null) try { contentResolver.openInputStream(src)?.use { input -> contentResolver.openOutputStream(dest)?.use { output -> input.copyTo(output) } }; status.text="File saved." } catch(ex:Exception) { status.text="Save failed." }
+        }
+        if(requestCode==71 && resultCode==RESULT_OK) {
+            val uri=data?.data ?: return
+            val flags=data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try { contentResolver.takePersistableUriPermission(uri,flags) } catch (_:Exception) {}
+            getSharedPreferences("naresh_assistant",MODE_PRIVATE).edit().putString("whatsapp_tree",uri.toString()).apply()
+            searchWhatsAppFiles(uri)
+        }
+    }
+    private fun searchWhatsAppFiles(tree:Uri?=null) {
+        val root=tree ?: getSharedPreferences("naresh_assistant",MODE_PRIVATE).getString("whatsapp_tree",null)?.let { Uri.parse(it) }
+        if(root==null) { status.text="पहली बार WhatsApp Files दबाकर WhatsApp Media folder चुनें।"; chooseWhatsAppFolder(); return }
+        waFiles.clear(); scanWhatsAppFolder(root,DocumentsContract.getTreeDocumentId(root),0)
+        if(waFiles.isEmpty()) { status.text="इस फ़ोल्डर में फोटो या PDF नहीं मिली।"; return }
+        val labels=waFiles.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("WhatsApp files").setItems(labels) { _,which ->
+            val item=waFiles[which]
+            AlertDialog.Builder(this).setTitle(item.first).setItems(arrayOf("Open","Share / Send","Save a copy")) { _,action ->
+                when(action) { 0 -> openWhatsAppFile(item.second); 1 -> shareWhatsAppFile(item.second); 2 -> saveWhatsAppFile(item.second,item.first) }
+            }.setNegativeButton("Cancel",null).show()
+        }.setNegativeButton("Close",null).show()
+        status.text="Found " + waFiles.size + " WhatsApp image/PDF files."
+    }
+    private fun scanWhatsAppFolder(tree:Uri,parentId:String,depth:Int) {
+        if(depth>8 || waFiles.size>=500) return
+        val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parentId)
+        val projection=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
+        try { contentResolver.query(children,projection,null,null,DocumentsContract.Document.COLUMN_LAST_MODIFIED+" DESC")?.use { cur ->
+            val idCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while(cur.moveToNext() && waFiles.size<500) {
+                val id=cur.getString(idCol) ?: continue
+                val name=cur.getString(nameCol) ?: "WhatsApp file"
+                val mime=cur.getString(mimeCol) ?: ""
+                if(mime==DocumentsContract.Document.MIME_TYPE_DIR) scanWhatsAppFolder(tree,id,depth+1)
+                else if(mime.startsWith("image/") || mime=="application/pdf" || name.lowercase(Locale.ROOT).endsWith(".pdf"))
+                    waFiles.add(name to DocumentsContract.buildDocumentUriUsingTree(tree,id))
+            }
+        } } catch (_:Exception) {}
+    }
+    private fun openWhatsAppFile(uri:Uri) {
+        try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,contentResolver.getType(uri) ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+        catch (_:Exception) { status.text="No app available to open this file." }
+    }
+    private fun shareWhatsAppFile(uri:Uri) {
+        try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(uri) ?: "*/*").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Send WhatsApp file")) }
+        catch (_:Exception) { status.text="Could not share this file." }
+    }
+    private fun saveWhatsAppFile(uri:Uri,name:String) {
+        pendingSaveUri=uri
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(contentResolver.getType(uri) ?: "*/*").putExtra(Intent.EXTRA_TITLE,name),72)
+    }
+
     private fun handleCallRequest(command: String): Boolean {
         var raw = norm(command)
         raw = raw.replace(Regex("^(?:open|launch|start) (?:the )?(?:phone|dialer) app and "), "")
