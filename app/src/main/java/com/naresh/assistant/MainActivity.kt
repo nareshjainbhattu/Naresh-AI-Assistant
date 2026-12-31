@@ -328,7 +328,7 @@ class MainActivity : Activity() {
             override fun onBufferReceived(b:ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(e:Int) { status.text="I didn't catch that. Try again or type it." }
-            override fun onResults(r:Bundle?) { val words=r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); val heard=words?.firstOrNull().orEmpty(); input.setText(heard); handle(heard) }
+            override fun onResults(r:Bundle?) { val words=r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); val heard=words?.firstOrNull().orEmpty(); input.setText(""); handle(heard) }
             override fun onPartialResults(p:Bundle?) {}
             override fun onEvent(t:Int,p:Bundle?) {}
         })
