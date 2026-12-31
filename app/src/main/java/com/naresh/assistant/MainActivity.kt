@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.ContactsContract
+import android.app.AlertDialog
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -20,6 +22,7 @@ class MainActivity : Activity() {
     private var speech: SpeechRecognizer? = null
     data class AppEntry(val label: String, val packageName: String)
     private var visibleApps: List<AppEntry> = emptyList()
+    private var pendingCallName: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,6 +118,7 @@ class MainActivity : Activity() {
     }
 
     private fun handle(command:String) {
+        if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
         val q = commandName(command)
         if (q.isBlank()) { status.text = "Say or type an app name."; return }
@@ -126,6 +130,77 @@ class MainActivity : Activity() {
         else { status.text = "No app found for ‘$q’. Choose from the app list or type its name in English/Hinglish."; showApps("") }
     }
 
+
+
+    // Resolve a spoken contact name, then open the system dialer for user-confirmed calling.
+    private fun handleCallRequest(command: String): Boolean {
+        val raw = norm(command)
+        val prefixes = listOf("call ", "phone ", "dial ", "कॉल करो ", "कॉल लगाओ ", "फोन करो ", "ko call karo ", "ko phone karo ")
+        val prefix = prefixes.firstOrNull { raw.startsWith(it) } ?: return false
+        val name = raw.removePrefix(prefix).trim()
+            .removeSuffix(" ko").removeSuffix(" को").trim()
+        if (name.isBlank()) { status.text = "Whom should I call?"; return true }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingCallName = name
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 42)
+            status.text = "Allow Contacts access to find $name."
+            return true
+        }
+        findContactAndDial(name)
+        return true
+    }
+
+    private fun findContactAndDial(name: String) {
+        val matches = mutableListOf<Pair<String, String>>()
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        try {
+            contentResolver.query(uri, projection, null, null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                val ni = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pi = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val n = cursor.getString(ni) ?: continue
+                    val p = cursor.getString(pi) ?: continue
+                    if (similarity(latinize(name), latinize(n)) >= 0.48 ||
+                        latinize(n).contains(latinize(name)) || latinize(name).contains(latinize(n))) {
+                        if (matches.none { it.second == p }) matches.add(n to p)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            status.text = "Could not read contacts: ${e.localizedMessage}"
+            return
+        }
+        val ranked = matches.sortedByDescending { similarity(latinize(name), latinize(it.first)) }.take(8)
+        if (ranked.isEmpty()) {
+            status.text = "No matching contact found for '$name'. Check the spelling or save the contact."
+            return
+        }
+        val labels = ranked.map { "${it.first}\n${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Choose contact to call")
+            .setItems(labels) { _, which ->
+                val phone = ranked[which].second
+                status.text = "Opening dialer for ${ranked[which].first}. Review and tap Call."
+                startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", phone, null)))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 42) {
+            val name = pendingCallName
+            pendingCallName = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && name != null) findContactAndDial(name)
+            else status.text = "Contacts permission is needed to find a person by name."
+        }
+    }
 
     // Understand requests to play a named song in YouTube, rather than merely opening YouTube.
     private fun handleMediaRequest(command: String): Boolean {
