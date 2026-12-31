@@ -132,11 +132,12 @@ class MainActivity : Activity() {
         val hasYouTube = raw.contains("youtube") || raw.contains("यूट्यूब") || raw.contains("यु ट्यूब")
         val hasPlayIntent = listOf("चलाओ","चला दो","बजा दो","प्ले","play","चलाना","सुनना","सुनाओ","गाना").any { raw.contains(it) }
         if (!hasYouTube || !hasPlayIntent) return false
-        // Remove the platform prefix and playback request, but preserve words inside the actual song title.
+        // Extract a dynamic song title from natural Hindi/Hinglish commands, regardless of word order.
         var query = raw
-        query = query.replace(Regex("^(मुझे\\s+)?(youtube|यूट्यूब|यु\\s*ट्यूब)\\s*(पर|में)?\\s*"), "")
-        query = query.replace(Regex("\\s+(गाना|सॉन्ग|song)?\\s*(चलाओ|चला\\s*दो|बजा\\s*दो|प्ले\\s*करो|play|सुनाओ|सुनना\\s*है|चलाना\\s*है)$"), "")
-        query = query.replace(Regex("^मुझे\\s+"), "")
+        query = query.replace(Regex("^(मुझे\\s+)?"), "")
+        query = query.replace(Regex("\\b(youtube|यूट्यूब|यु\\s*ट्यूब)\\b\\s*(पर|में)?"), " ")
+        query = query.replace(Regex("\\b(गाना|सॉन्ग|song)\\b"), " ")
+        query = query.replace(Regex("(चलाओ|चला\\s*दो|बजा\\s*दो|प्ले\\s*करो|play|सुनाओ|सुनना\\s*है|चलाना\\s*है)"), " ")
         query = norm(query)
         if (query.isBlank()) {
             status.text = "कौन सा गाना चलाना है? गाने का नाम बोलो या लिखो।"
