@@ -206,6 +206,11 @@ class MainActivity : Activity() {
             status.text = "No matching contact found for '$name'. Check the spelling or save the contact."
             return
         }
+        // If there is exactly one match, call it directly instead of stopping at a chooser.
+        if (ranked.size == 1) {
+            openDialerWithSim(ranked[0].first, ranked[0].second, simSlot)
+            return
+        }
         val labels = ranked.map { "${it.first}\n${it.second}" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Choose contact to call")
