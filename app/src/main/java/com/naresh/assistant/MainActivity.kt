@@ -114,6 +114,7 @@ class MainActivity : Activity() {
     }
 
     private fun handle(command:String) {
+        if (handleMediaRequest(command)) return
         val q = commandName(command)
         if (q.isBlank()) { status.text = "ऐप का नाम बोलो या लिखो।"; return }
         val qForms=forms(q)
@@ -122,6 +123,40 @@ class MainActivity : Activity() {
             ?: apps.map { it to similarity(latinize(q), latinize(it.label)) }.filter { it.second >= 0.62 }.maxByOrNull { it.second }?.first
         if (best != null) launch(best)
         else { status.text = "‘$q’ से ऐप नहीं मिला। नीचे पूरी ऐप सूची में से चुनें या अंग्रेज़ी नाम लिखें।"; showApps("") }
+    }
+
+
+    // Understand requests to play a named song in YouTube, rather than merely opening YouTube.
+    private fun handleMediaRequest(command: String): Boolean {
+        val raw = norm(command)
+        val hasYouTube = raw.contains("youtube") || raw.contains("यूट्यूब") || raw.contains("यु ट्यूब")
+        val hasPlayIntent = listOf("चलाओ","चला दो","बजा दो","प्ले","play","चलाना","सुनना","सुनाओ","गाना").any { raw.contains(it) }
+        if (!hasYouTube || !hasPlayIntent) return false
+        var query = raw
+        listOf("मुझे","youtube","यूट्यूब","यु ट्यूब","में","पर","गाना","सॉन्ग","song","चलाना है","चलाओ","चला दो","बजा दो","प्ले करो","play","please","सुनना है","सुनाओ","चलाना","प्लीज").sortedByDescending { it.length }.forEach { word ->
+            query = query.replace(word, " ")
+        }
+        query = norm(query)
+        if (query.isBlank()) {
+            status.text = "कौन सा गाना चलाना है? गाने का नाम बोलो या लिखो।"
+            return true
+        }
+        try {
+            val url = "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query)
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            intent.setPackage("com.google.android.youtube")
+            startActivity(intent)
+            status.text = "YouTube पर '$query' खोज रहा हूँ… सही गाना चुनकर चलाओ।"
+        } catch (e: Exception) {
+            try {
+                val url = "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query)
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                status.text = "YouTube पर '$query' खोज रहा हूँ…"
+            } catch (ex: Exception) {
+                status.text = "YouTube नहीं खुल पाया। कृपया YouTube इंस्टॉल या अपडेट करें।"
+            }
+        }
+        return true
     }
 
     private fun similarity(a:String,b:String):Double {
