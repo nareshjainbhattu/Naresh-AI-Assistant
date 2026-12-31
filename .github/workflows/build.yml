@@ -43,7 +43,7 @@ jobs:
       - name: Extract Android project
         run: |
           mkdir -p project
-          unzip -o NareshAI-Universal-App-Launcher-Source-v2.zip -d project
+          unzip -o NareshAI-Universal-App-Launcher-Source-v2-2.zip -d project
           find project -maxdepth 3 -name build.gradle.kts -print
 
       - name: Build APK
