@@ -166,7 +166,6 @@ class MainActivity : Activity() {
 
     private fun handleWhatsAppRequest(command: String): Boolean {
         val q = norm(command)
-        if (!(q.contains("whatsapp") || q.contains("व्हाट्सएप") || q.contains("whats app"))) return false
         if (!listOf("file","photo","image","pdf","document","media","gst","invoice","certificate","statement","bill","फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल").any { q.contains(it) }) return false
         val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
         val roots=listOfNotNull(
