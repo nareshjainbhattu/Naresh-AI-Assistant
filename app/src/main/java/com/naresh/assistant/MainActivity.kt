@@ -235,9 +235,9 @@ class MainActivity : Activity() {
             prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
         )
         if(roots.isEmpty()) { status.text="Select WhatsApp Media folders first."; showWhatsAppSources(); return }
-        val box=EditText(this).apply { hint="Example: Archer Circuits International GST"; setSingleLine(false); minLines=2 }
+        val box=EditText(this).apply { hint="Enter the document name or search words"; setSingleLine(false); minLines=2 }
         AlertDialog.Builder(this).setTitle("Search WhatsApp documents")
-            .setMessage("Enter a company name, invoice, GST, or words written inside the PDF.")
+            .setMessage("What document are you looking for? Enter its name or any words you remember from the document.")
             .setView(box)
             .setPositiveButton("Search") { _,_ -> runDocumentSearch(box.text.toString().trim(),roots) }
             .setNegativeButton("Cancel",null).show()
