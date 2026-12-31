@@ -121,7 +121,7 @@ class MainActivity : Activity() {
             ?: apps.firstOrNull { app -> qForms.any { qf -> forms(app.label).any { af -> af.contains(qf) || qf.contains(af) } } }
             ?: apps.map { it to similarity(latinize(q), latinize(it.label)) }.filter { it.second >= 0.62 }.maxByOrNull { it.second }?.first
         if (best != null) launch(best)
-        else { status.text = "‘$q’ नाम का ऐप नहीं मिला। नीचे सूची में ऐप चुनें या उसका अंग्रेज़ी नाम लिखें।"; showApps(q) }
+        else { status.text = "‘$q’ से ऐप नहीं मिला। नीचे पूरी ऐप सूची में से चुनें या अंग्रेज़ी नाम लिखें।"; showApps("") }
     }
 
     private fun similarity(a:String,b:String):Double {
