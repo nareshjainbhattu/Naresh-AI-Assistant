@@ -1,4 +1,3 @@
-
 name: Build Naresh AI Assistant
 
 on:
@@ -12,9 +11,6 @@ jobs:
     name: Build Android APK
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,19 +21,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Find Android SDK manager
+      - name: Locate Android SDK
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "Android SDK manager not found"
+            echo "sdkmanager not found under $SDK_ROOT"
+            echo "Available SDK directories:"
+            ls -la "$SDK_ROOT" || true
             exit 1
           fi
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
@@ -51,7 +44,7 @@ jobs:
         run: |
           mkdir -p project
           unzip -o NareshAI-Universal-App-Launcher-Source-v2.zip -d project
-          find project -name build.gradle.kts
+          find project -maxdepth 3 -name build.gradle.kts -print
 
       - name: Build APK
         run: |
