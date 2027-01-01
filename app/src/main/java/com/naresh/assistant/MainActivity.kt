@@ -533,10 +533,11 @@ class MainActivity : Activity() {
                 val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                 try {
+                    // OCR/content extraction is limited to documents. Photos remain searchable by filename,
+                    // but are not opened for OCR so large photo libraries do not slow every search.
                     val scanItems=candidates.filter { item ->
-                        item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") || it.endsWith(".jpg") ||
-                            it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") ||
-                            it.endsWith(".heic") || it.endsWith(".txt") || it.endsWith(".docx") || it.endsWith(".xlsx") || it.endsWith(".pptx") }
+                        item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") ||
+                            it.endsWith(".txt") || it.endsWith(".docx") || it.endsWith(".xlsx") || it.endsWith(".pptx") }
                     }.take(500)
                     for(item in scanItems) {
                         var body=""
