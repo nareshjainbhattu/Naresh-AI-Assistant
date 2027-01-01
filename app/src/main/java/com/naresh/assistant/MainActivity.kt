@@ -679,44 +679,61 @@ class MainActivity : Activity() {
     // Understand requests to play a named song in YouTube, rather than merely opening YouTube.
     private fun handleMediaRequest(command: String): Boolean {
         val raw = norm(command)
-        val hasYouTube = raw.contains("youtube") || raw.contains("यूट्यूब") || raw.contains("यु ट्यूब")
-        val playWords = listOf("चलाओ","चला दो","बजा दो","प्ले","play","चलाना","सुनना","सुनाओ","गाना","chalao","chala do","bajao","play karo","play kar","gana","gaana","bhajan")
+        val youtube = raw.contains("youtube") || raw.contains("यूट्यूब") || raw.contains("यु ट्यूब")
+        val spotify = raw.contains("spotify") || raw.contains("स्पॉटिफाई") || raw.contains("स्पॉटिफ़ाई") || raw.contains("स्पोटीफाई")
+        val playWords = listOf("चलाओ","चला दो","बजा दो","प्ले","play","चलाना","सुनना","सुनाओ","गाना","chalao","chala do","bajao","play karo","play kar","gana","gaana","bhajan","सुनने")
         val hasPlayIntent = playWords.any { raw.contains(it) }
-        if (!hasYouTube || !hasPlayIntent) return false
+        if ((!youtube && !spotify) || !hasPlayIntent) return false
 
-        // Remove command words in either English/Hinglish or Devanagari, keeping the user's dynamic title.
         var query = raw
         val commandWords = listOf(
-            "youtube", "यूट्यूब", "यु ट्यूब", "पर", "में", "pe", "par", "me",
-            "please", "plz", "mujhe", "ye", "yeh", "this",
-            "गाना", "गाने", "सॉन्ग", "song", "songs", "gana", "gaana",
-            "भजन", "bhajan", "चलाओ", "चला दो", "बजा दो", "प्ले करो",
-            "chalao", "chala do", "bajao", "play karo", "play kar",
-            "सुनाओ", "सुनना है", "चलाना है"
+            "spotify","स्पॉटिफाई","स्पॉटिफ़ाई","स्पोटीफाई","youtube","यूट्यूब","यु ट्यूब",
+            "पर","में","pe","par","me","please","plz","mujhe","this",
+            "गाना","गाने","सॉन्ग","song","songs","gana","gaana","भजन","bhajan",
+            "चलाओ","चला दो","बजा दो","प्ले करो","प्ले","play","चलाना","सुनना","सुनाओ",
+            "chalao","chala do","bajao","play karo","play kar","please play",
+            "का","की","के","वाला","वाली","वाले","मुझे","मेरे","मेरा","मेरी",
+            "कर दो","करो","दो","है"
         )
         commandWords.sortedByDescending { it.length }.forEach { word ->
             query = query.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
         }
         query = norm(query)
         if (query.isBlank()) {
-            status.text = "Which song or bhajan should I search for?"
+            status.text = "Which singer or song should I search for?"
+            return true
+        }
+
+        if (spotify) {
+            try {
+                val spotifyUri = android.net.Uri.parse("spotify:search:" + android.net.Uri.encode(query))
+                startActivity(Intent(Intent.ACTION_VIEW, spotifyUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                status.text = "Searching Spotify for '$query'. Tap the matching song to play."
+            } catch (_: Exception) {
+                try {
+                    val url = "https://open.spotify.com/search/" + android.net.Uri.encode(query)
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    status.text = "Searching Spotify for '$query'. Tap the matching song to play."
+                } catch (e: Exception) {
+                    status.text = "Could not open Spotify. Please check that Spotify is installed and try again."
+                }
+            }
             return true
         }
 
         try {
-            // Ask the YouTube app to perform a search; fall back to its web search URL.
             val searchIntent = Intent(android.content.Intent.ACTION_SEARCH).apply {
                 setPackage("com.google.android.youtube")
                 putExtra(android.app.SearchManager.QUERY, query)
             }
             startActivity(searchIntent)
             status.text = "Searching YouTube for '$query'… choose the correct result."
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             try {
                 val url = "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(query)
                 startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
                 status.text = "Searching YouTube for '$query'… choose the correct result."
-            } catch (ex: Exception) {
+            } catch (_: Exception) {
                 status.text = "Could not open YouTube search. Please update YouTube."
             }
         }
