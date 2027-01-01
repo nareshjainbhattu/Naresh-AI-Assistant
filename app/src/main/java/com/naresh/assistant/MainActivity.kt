@@ -471,6 +471,9 @@ class MainActivity : Activity() {
                 }
                 val filenameMatches=candidates.filter { item -> isStrongMatch(item.first) }
                 found.addAll(filenameMatches)
+                // Fast path: if the filename already gives exact matches, show them immediately.
+                // OCR is only needed when filename search did not find a candidate.
+                if (found.isEmpty()) {
                 // OCR scans document contents too, so invoice issuer names can match even if not in filename.
                 val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -520,6 +523,7 @@ class MainActivity : Activity() {
                         if(isStrongMatch(body) && found.none { it.second==item.second }) found.add(item)
                     }
                 } finally { recognizer.close() }
+                }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
                 progressDialog.dismiss()
@@ -536,10 +540,25 @@ class MainActivity : Activity() {
                     openWhatsAppFile(found[0].second)
                     return@runOnUiThread
                 }
-                status.text="Found " + found.size + " possible matches. Choose the right document."
-                AlertDialog.Builder(this).setTitle("Matching WhatsApp documents").setItems(found.map { it.first }.toTypedArray()) { _,which ->
-                    openWhatsAppFile(found[which].second)
-                }.setNegativeButton("Close",null).show()
+                status.text="Found " + found.size + " possible matches. Open a file to check it; this list will stay available."
+                val resultsView=ListView(this).apply {
+                    adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_list_item_1,
+                        found.mapIndexed { index,item -> "${index+1}. ${item.first}" })
+                    setOnItemClickListener { _,_,which,_ ->
+                        status.text="Checking file ${which+1} of ${found.size}: ${found[which].first}"
+                        openWhatsAppFile(found[which].second)
+                    }
+                }
+                val resultsDialog=AlertDialog.Builder(this)
+                    .setTitle("Matching documents (${found.size})")
+                    .setView(resultsView)
+                    .setPositiveButton("Close",null)
+                    .create()
+                resultsDialog.show()
+                resultsDialog.window?.setLayout(
+                    (resources.displayMetrics.widthPixels*0.92f).toInt(),
+                    (resources.displayMetrics.heightPixels*0.72f).toInt()
+                )
             }
         }.start()
     }
