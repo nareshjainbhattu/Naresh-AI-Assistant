@@ -524,8 +524,26 @@ class MainActivity : Activity() {
                     val clean=norm(text)
                     if (terms.isEmpty() || clean.isBlank()) return false
                     val words=clean.split(" ").filter { it.isNotBlank() }
-                    val hits=terms.count { term -> words.any { word -> word==term || word.contains(term) || term.contains(word) || (minOf(word.length,term.length)>=4 && similarity(word,term)>=0.68) } }
+                    val hits=terms.count { term -> words.any { word ->
+                        word==term || word.contains(term) || term.contains(word) ||
+                            (minOf(word.length,term.length)>=3 && similarity(word,term)>=0.56)
+                    } }
                     return hits==terms.size
+                }
+                // OCR often joins/splits company names or confuses similar letters.
+                fun isOcrMatch(text:String):Boolean {
+                    if (isStrongMatch(text)) return true
+                    val compactQuery=terms.joinToString("").filter { it.isLetterOrDigit() }
+                    val words=norm(text).split(" ").filter { it.isNotBlank() }
+                    if (compactQuery.length<5 || words.isEmpty()) return false
+                    for (start in words.indices) {
+                        var joined=""
+                        for (end in start until minOf(words.size,start+3)) {
+                            joined += words[end].filter { it.isLetterOrDigit() }
+                            if (joined.length>=5 && similarity(compactQuery,joined)>=0.64) return true
+                        }
+                    }
+                    return false
                 }
                 val filenameMatches=candidates.filter { item -> isStrongMatch(item.first) }
                 found.addAll(filenameMatches)
@@ -538,7 +556,7 @@ class MainActivity : Activity() {
                     val scanItems=candidates.filter { item ->
                         item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") ||
                             it.endsWith(".txt") || it.endsWith(".docx") || it.endsWith(".xlsx") || it.endsWith(".pptx") }
-                    }.take(500)
+                    }.take(2000)
                     for(item in scanItems) {
                         var body=""
                         try {
@@ -576,7 +594,7 @@ class MainActivity : Activity() {
                                 if(ext in setOf("docx","xlsx","pptx")) body=readOfficeText(item.second,ext)
                             }
                         } catch (_:Exception) {}
-                        if(isStrongMatch(body) && found.none { it.second==item.second }) found.add(item)
+                        if(isOcrMatch(body) && found.none { it.second==item.second }) found.add(item)
                     }
                 } finally { recognizer.close() }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
