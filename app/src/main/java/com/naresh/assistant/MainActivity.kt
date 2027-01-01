@@ -452,12 +452,14 @@ class MainActivity : Activity() {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
                 val normalizedQuery=norm(query).lowercase(Locale.ROOT)
+                val queryTokens=normalizedQuery.split(Regex("\\s+")).filter { it.length>=2 }
                 val compactQuery=normalizedQuery.filter { it.isLetterOrDigit() }
                 fun filenameMatches(fileName:String):Boolean {
                     val plain=norm(fileName).lowercase(Locale.ROOT)
                     val compact=plain.filter { it.isLetterOrDigit() }
                     return plain.contains(normalizedQuery) ||
-                        (compactQuery.length>=2 && compact.contains(compactQuery))
+                        (compactQuery.length>=2 && compact.contains(compactQuery)) ||
+                        (queryTokens.isNotEmpty() && queryTokens.all { token -> plain.contains(token) || compact.contains(token.filter { it.isLetterOrDigit() }) })
                 }
                 // This command is specifically a filename search. Do not open files
                 // automatically and do not OCR their contents; always show names first.
@@ -486,33 +488,35 @@ class MainActivity : Activity() {
 
     private fun collectAllSharedStorageFiles(out:MutableList<Pair<String,Uri>>) {
         if (!hasAllFilesAccess()) throw SecurityException("Allow access to manage all files in Android Settings first.")
-        val collection=android.provider.MediaStore.Files.getContentUri("external")
-        val projection=arrayOf(android.provider.MediaStore.Files.FileColumns._ID,
-            android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME,
-            android.provider.MediaStore.Files.FileColumns.MIME_TYPE)
-        val selection="(${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MIME_TYPE} IN (?,?,?,?,?,?,?,?))"
-        val args=arrayOf(
-            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_NONE.toString(),
-            "application/pdf","application/msword","application/rtf","text/plain","text/csv",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation")
-        contentResolver.query(collection,projection,selection,args,
-            android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED+" DESC")?.use { cur ->
-            val idCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns._ID)
-            val nameCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME)
-            while(cur.moveToNext() && out.size<5000) {
-                val id=cur.getLong(idCol)
-                val name=cur.getString(nameCol) ?: continue
-                val lower=name.lowercase(Locale.ROOT)
-                if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                    lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
-                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") ||
-                    lower.endsWith(".ppt") || lower.endsWith(".pptx") || lower.endsWith(".rtf") || lower.endsWith(".csv") ||
-                    lower.endsWith(".md") || lower.endsWith(".odt") || lower.endsWith(".ods") || lower.endsWith(".odp") || lower.endsWith(".txt")) {
-                    out.add(name to android.content.ContentUris.withAppendedId(collection,id))
-                }
+        // Walk the actual shared-storage folders instead of relying only on MediaStore.
+        // Large or newly copied PDFs may not be indexed by MediaStore, so filename search
+        // must still discover them directly from the filesystem.
+        val root=android.os.Environment.getExternalStorageDirectory()
+        val stack=java.util.ArrayDeque<java.io.File>()
+        val visited=HashSet<String>()
+        stack.add(root)
+        while(stack.isNotEmpty() && out.size<20000) {
+            val dir=stack.removeLast()
+            val path=dir.absolutePath
+            if(!visited.add(path)) continue
+            val children=try { dir.listFiles() } catch (_:SecurityException) { null } ?: continue
+            for(file in children) {
+                if(out.size>=20000) break
+                try {
+                    if(file.isDirectory) {
+                        val name=file.name
+                        if(name!="Android" && name!="." && name!="..") stack.add(file)
+                    } else if(file.isFile) {
+                        val lower=file.name.lowercase(Locale.ROOT)
+                        if(lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                            lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
+                            lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") ||
+                            lower.endsWith(".ppt") || lower.endsWith(".pptx") || lower.endsWith(".rtf") || lower.endsWith(".csv") ||
+                            lower.endsWith(".md") || lower.endsWith(".odt") || lower.endsWith(".ods") || lower.endsWith(".odp") || lower.endsWith(".txt")) {
+                            out.add(file.name to Uri.fromFile(file))
+                        }
+                    }
+                } catch (_:SecurityException) {}
             }
         }
     }
