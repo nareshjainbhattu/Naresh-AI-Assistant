@@ -258,7 +258,12 @@ class MainActivity : Activity() {
             try { contentResolver.takePersistableUriPermission(uri,flags) } catch (_:Exception) {}
             val query=pendingPhoneFileQuery ?: ""
             pendingPhoneFileQuery=null
-            runDocumentSearch(query.ifBlank { " " },listOf(uri))
+            if(query.isBlank()) {
+                val box=EditText(this).apply { hint="Enter file name or words inside the file" }
+                AlertDialog.Builder(this).setTitle("Search phone files").setView(box)
+                    .setPositiveButton("Search") { _,_ -> runDocumentSearch(box.text.toString().trim(),listOf(uri)) }
+                    .setNegativeButton("Cancel",null).show()
+            } else runDocumentSearch(query,listOf(uri))
         }
         if((requestCode==71 || requestCode==73) && resultCode==RESULT_OK) {
             val uri=data?.data ?: return
