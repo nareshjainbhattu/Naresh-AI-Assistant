@@ -17,6 +17,7 @@ import android.widget.*
 import java.text.Normalizer
 import java.util.Locale
 
+// Combined v3.9 fixes build marker.
 class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
