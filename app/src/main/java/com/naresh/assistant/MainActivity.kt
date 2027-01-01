@@ -463,10 +463,15 @@ class MainActivity : Activity() {
                         word==term || (minOf(word.length,term.length)>=5 && similarity(word,term)>=0.84)
                     }
                 }
-                fun matchCount(haystack:String):Int = terms.count { tokenMatch(it,haystack) }
-                // Require every meaningful search word. Partial substrings caused unrelated files to match.
-                val needed=terms.size.coerceAtLeast(1)
-                val filenameMatches=candidates.filter { item -> matchCount(item.first)>=needed }
+                // For multi-word company/person names, require the words together as a phrase.
+                // Independent word hits across a long statement can otherwise open an unrelated file.
+                val phrase=norm(query)
+                fun isStrongMatch(text:String):Boolean {
+                    val clean=norm(text)
+                    if (terms.size>=2) return clean.contains(phrase)
+                    return terms.isNotEmpty() && tokenMatch(terms.first(),clean)
+                }
+                val filenameMatches=candidates.filter { item -> isStrongMatch(item.first) }
                 found.addAll(filenameMatches)
                 // OCR scans document contents too, so invoice issuer names can match even if not in filename.
                 val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
@@ -503,8 +508,7 @@ class MainActivity : Activity() {
                                 body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
                             }
                         } catch (_:Exception) {}
-                        val haystack=norm(item.first)+" "+norm(body)
-                        if(matchCount(haystack)>=needed && found.none { it.second==item.second }) found.add(item)
+                        if(isStrongMatch(body) && found.none { it.second==item.second }) found.add(item)
                     }
                 } finally { recognizer.close() }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
