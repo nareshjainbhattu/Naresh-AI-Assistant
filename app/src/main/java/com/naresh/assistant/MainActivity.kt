@@ -266,7 +266,7 @@ class MainActivity : Activity() {
             "व्हाट्सएप बिजनेस","व्हाट्स ऐप बिजनेस","डब्ल्यू ए बिजनेस",
             "whatsapp","whats app","wa","व्हाट्सएप","व्हाट्स ऐप","डब्ल्यू ए",
             "chat box","open chat","chat","conversation","message","मैसेज","चैट बॉक्स","चैट","बात",
-            "please","open","opened","karo","kar do","kholo","khol do","khol","mein","me","par","pe","ka","ki","ke",
+            "please","open","opened","karo","kar do","kholo","khol do","khol","per","par","pe","pr","on","in","the","mein","me","ka","ki","ke",
             "को","का","की","के","में","पर","पे","खोलो","खोल","ओपन","करो","कर दो","करना","जरा","मुझे","की","या","और"
         )
         removePhrases.sortedByDescending { it.length }.forEach { word ->
@@ -899,6 +899,7 @@ class MainActivity : Activity() {
             // Common Hindi/Indian name spellings heard differently by speech recognition.
             v = v.replace("w", "v").replace("ph", "f").replace("aa", "a")
                 .replace("ee", "i").replace("oo", "u").replace("ou", "u")
+                .replace("mondal", "mandal").replace("mondol", "mandal")
             val ignored = setOf("mr","mrs","ms","shri","shree","ji","sir","madam","bhai","bro")
             return v.split(" ").filter { it.isNotBlank() && it !in ignored }.joinToString(" ")
         }
