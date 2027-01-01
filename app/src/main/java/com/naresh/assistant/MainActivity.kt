@@ -279,15 +279,17 @@ class MainActivity : Activity() {
         val mentionsBusiness = q.contains("business") || q.contains("बिजनेस")
         val hasChatWord = listOf("chat", "conversation", "message", "चैट", "मैसेज", "बात").any { q.contains(it) }
         val hasOpenWord = listOf("open", "launch", "start", "खोल", "ओपन", "khol", "kholo", "open karo", "khol do", "खोलना").any { q.contains(it) }
-        // A named-chat command should work even when the user does not repeat the word WhatsApp.
-        if (!hasChatWord || !hasOpenWord) return false
+        // Route WhatsApp + open commands here before the generic app launcher, even if speech
+        // recognition drops the word "chat". If no contact name remains, ask for it; never
+        // silently treat a named-chat request as a request to launch the WhatsApp home screen.
+        if (!hasOpenWord || (!hasChatWord && !mentionsWhatsApp)) return false
 
         val business = mentionsBusiness || Regex("\\bwhats? ?app business\\b").containsMatchIn(q) ||
             q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
         var name = q
         // Remove common English, Hindi and Hinglish command phrases before matching the saved contact.
         val removals = listOf(
-            "open the chat of", "open chat of", "open chat for", "open chat with",
+            "open the chat of", "open chat of", "open chat for", "open chat with", "open whatsapp", "open whats app", "whatsapp kholo", "whatsapp khol", "व्हाट्सएप खोलो", "व्हाट्सएप खोल",
             "open the conversation with", "open conversation with", "open the message of",
             "whatsapp business", "whats app business", "whatsapp", "whats app",
             "in business", "on whatsapp", "in whatsapp", "on the whatsapp", "in the whatsapp",
@@ -553,17 +555,22 @@ class MainActivity : Activity() {
                 try {
                     // OCR/content extraction is limited to documents. Photos remain searchable by filename,
                     // but are not opened for OCR so large photo libraries do not slow every search.
+                    // Search every collected supported document, not only the newest 2,000.
+                    // PDFs are processed first because their contents are commonly image-only scans.
                     val scanItems=candidates.filter { item ->
                         item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") ||
-                            it.endsWith(".txt") || it.endsWith(".docx") || it.endsWith(".xlsx") || it.endsWith(".pptx") }
-                    }.take(2000)
+                            it.endsWith(".txt") || it.endsWith(".rtf") || it.endsWith(".csv") ||
+                            it.endsWith(".doc") || it.endsWith(".docx") || it.endsWith(".xls") ||
+                            it.endsWith(".xlsx") || it.endsWith(".ppt") || it.endsWith(".pptx") }
+                    }.sortedBy { if (it.first.lowercase(Locale.ROOT).endsWith(".pdf")) 0 else 1 }
                     for(item in scanItems) {
                         var body=""
                         try {
                             val mime=contentResolver.getType(item.second).orEmpty()
-                            if(mime=="text/plain" || item.first.lowercase(Locale.ROOT).endsWith(".txt")) {
-                                body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(500000) }.orEmpty()
-                            } else if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
+                            val ext=item.first.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                            if(mime=="text/plain" || ext in setOf("txt","rtf","csv")) {
+                                body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(1000000) }.orEmpty()
+                            } else if(mime=="application/pdf" || ext=="pdf") {
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
                                         // Rasterize PDF pages at a consistent readable resolution before ML Kit OCR.
@@ -590,7 +597,6 @@ class MainActivity : Activity() {
                                 val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
                                 body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
                             } else {
-                                val ext=item.first.substringAfterLast('.', "").lowercase(Locale.ROOT)
                                 if(ext in setOf("docx","xlsx","pptx")) body=readOfficeText(item.second,ext)
                             }
                         } catch (_:Exception) {}
