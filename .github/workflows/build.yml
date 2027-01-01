@@ -39,8 +39,11 @@ jobs:
           mkdir -p project
           unzip -o NareshAI-Universal-App-Launcher-Source-v2-2.zip -d project
           APP="project/NareshAI-Native-Android-Project/app"
-          mkdir -p "$APP/src/main/java/com/naresh/assistant" "$APP/src/main/res/xml"
+          mkdir -p "$APP/src/main/java/com/naresh/assistant" "$APP/src/main/res/xml" "$APP/src/main/res/layout"
           cp app/src/main/java/com/naresh/assistant/MainActivity.kt "$APP/src/main/java/com/naresh/assistant/MainActivity.kt"
+          cp app/src/main/java/com/naresh/assistant/VoiceWidgetProvider.kt "$APP/src/main/java/com/naresh/assistant/VoiceWidgetProvider.kt"
+          cp app/src/main/res/layout/whatsapp_voice_widget.xml "$APP/src/main/res/layout/whatsapp_voice_widget.xml"
+          cp app/src/main/res/xml/whatsapp_voice_widget_info.xml "$APP/src/main/res/xml/whatsapp_voice_widget_info.xml"
           python3 - <<'PY'
           from pathlib import Path
           p=Path("project/NareshAI-Native-Android-Project/app/src/main/AndroidManifest.xml")
@@ -51,12 +54,20 @@ jobs:
                   s=s.replace("<application", tag+"\n    <application",1)
           if "<queries>" not in s:
               s=s.replace("<application", '<queries>\\n        <package android:name="com.whatsapp" />\\n        <package android:name="com.whatsapp.w4b" />\\n    </queries>\\n    <application', 1)
+          receiver = """
+              <receiver android:name=".VoiceWidgetProvider" android:label="Naresh WhatsApp Assistant" android:exported="false">
+                  <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+                  <meta-data android:name="android.appwidget.provider" android:resource="@xml/whatsapp_voice_widget_info" />
+              </receiver>
+          """
+          if "VoiceWidgetProvider" not in s:
+              s=s.replace("</application>", receiver + "\\n    </application>")
           p.write_text(s)
           PY
           python3 - <<'PY'
           from pathlib import Path
           p=Path('project/NareshAI-Native-Android-Project/app/build.gradle.kts')
-          s=p.read_text().replace('versionCode = 1', 'versionCode = 33').replace('versionName = "1.0"', 'versionName = "3.3"')
+          s=p.read_text().replace('versionCode = 1', 'versionCode = 34').replace('versionName = "1.0"', 'versionName = "3.4"')
           p.write_text(s)
           PY
 
@@ -88,6 +99,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Naresh-WhatsApp-Assistant-v3.3-APK
+          name: Naresh-WhatsApp-Assistant-v3.4-APK
           path: project/NareshAI-Native-Android-Project/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
