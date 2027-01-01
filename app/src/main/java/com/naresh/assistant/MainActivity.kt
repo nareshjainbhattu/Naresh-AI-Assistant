@@ -456,25 +456,17 @@ class MainActivity : Activity() {
             try {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
-                val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-                fun tokenMatch(term:String,haystack:String):Boolean {
-                    // Exact whole-word matching prevents a short query from matching many unrelated files.
-                    return norm(haystack).split(" ").any { word -> word==term }
-                }
-                // For multi-word company/person names, require the words together as a phrase.
-                // Independent word hits across a long statement can otherwise open an unrelated file.
-                val phrase=norm(query)
+                val terms=norm(query).split(" ").filter { it.length>1 }.distinct()
                 fun isStrongMatch(text:String):Boolean {
                     val clean=norm(text)
-                    if (terms.size>=2) return clean.contains(phrase)
-                    return terms.isNotEmpty() && tokenMatch(terms.first(),clean)
+                    if (terms.isEmpty() || clean.isBlank()) return false
+                    val words=clean.split(" ").filter { it.isNotBlank() }
+                    val hits=terms.count { term -> words.any { word -> word==term || word.contains(term) || term.contains(word) || (minOf(word.length,term.length)>=4 && similarity(word,term)>=0.68) } }
+                    return hits==terms.size
                 }
                 val filenameMatches=candidates.filter { item -> isStrongMatch(item.first) }
                 found.addAll(filenameMatches)
-                // Fast path: if the filename already gives exact matches, show them immediately.
-                // OCR is only needed when filename search did not find a candidate.
-                if (found.isEmpty()) {
-                // OCR scans document contents too, so invoice issuer names can match even if not in filename.
+                // Always scan document contents too; invoice issuer may only appear inside the PDF.
                 val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                 try {
@@ -523,7 +515,6 @@ class MainActivity : Activity() {
                         if(isStrongMatch(body) && found.none { it.second==item.second }) found.add(item)
                     }
                 } finally { recognizer.close() }
-                }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
                 progressDialog.dismiss()
