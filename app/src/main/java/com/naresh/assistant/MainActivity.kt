@@ -20,11 +20,7 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
-    private lateinit var list: ListView
-    private val apps = mutableListOf<AppEntry>()
     private var speech: SpeechRecognizer? = null
-    data class AppEntry(val label: String, val packageName: String)
-    private var visibleApps: List<AppEntry> = emptyList()
     private var pendingCallName: String? = null
     private var pendingSimSlot: Int? = null
     private var pendingCallPhone: String? = null
@@ -40,7 +36,6 @@ class MainActivity : Activity() {
         window.statusBarColor = android.graphics.Color.rgb(11,18,32)
         window.navigationBarColor = android.graphics.Color.rgb(11,18,32)
         buildUi()
-        loadApps()
         handleIncomingShare(intent)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
@@ -59,13 +54,8 @@ class MainActivity : Activity() {
             ?: return
         if (shared.isBlank()) return
         input.setText(shared)
-        status.text = "Shared link received. Review it and tap Run command."
-        AlertDialog.Builder(this)
-            .setTitle("Link received")
-            .setMessage("The shared link has been sent to Naresh AI Assistant. Tap Video Downloader to process supported public media. Some platforms provide only a post page link; those require an official permitted download method.")
-            .setPositiveButton("Video Downloader") { _, _ -> openVideoDownloader(shared) }
-            .setNegativeButton("Close", null)
-            .show()
+        input.setText(shared)
+        status.text = "Shared text received. You can use it in a WhatsApp command."
     }
 
     private fun buildUi() {
@@ -75,7 +65,7 @@ class MainActivity : Activity() {
         val layout = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,24,20,16); setBackgroundColor(bg) }
         val title = TextView(this).apply { text="NAResh AI"; textSize=28f; setTextColor(-1); gravity=Gravity.CENTER; typeface=android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD); setPadding(0,8,0,2) }
         val sub = TextView(this).apply { text="YOUR PERSONAL VOICE ASSISTANT"; textSize=11f; letterSpacing=0.16f; setTextColor(0xFF8FA6C4.toInt()); gravity=Gravity.CENTER; setPadding(0,2,0,18) }
-        input = EditText(this).apply { hint="Example: Open Blinkit / Blinkit kholo"; setSingleLine(true); textSize=16f; setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); setPadding(14,12,14,12); setBackgroundColor(panel) }
+        input = EditText(this).apply { hint="उदाहरण: राहुल की WhatsApp चैट खोलो"; setSingleLine(true); textSize=16f; setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); setPadding(14,12,14,12); setBackgroundColor(panel) }
         val voicePanel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(0,12,0,14) }
         val mic=TextView(this).apply {
             text="🎙"; textSize=42f; gravity=Gravity.CENTER; setTextColor(0xFF071521.toInt())
@@ -89,38 +79,24 @@ class MainActivity : Activity() {
         voicePanel.addView(speakHint)
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
-        val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
-        val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { openPhoneFilesSearch() } }
-        val videoDownload=Button(this).apply { text="Video Downloader"; setOnClickListener { openVideoDownloader() } }
-        val allFilesAccess=Button(this).apply {
-            text="Grant All Internal Storage Access"
-            setOnClickListener { requestAllFilesAccess() }
-        }
+        val openWhatsApp=Button(this).apply { text="Open WhatsApp"; setOnClickListener { openWhatsAppApp("com.whatsapp") } }
+        val openBusiness=Button(this).apply { text="Open WhatsApp Business"; setOnClickListener { openWhatsAppApp("com.whatsapp.w4b") } }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
         status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
-        val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
-        list=ListView(this).apply { dividerHeight=1; divider=android.graphics.drawable.ColorDrawable(0xFF334155.toInt()); setBackgroundColor(0xFF142238.toInt()); setOnItemClickListener { _,_,pos,_ -> visibleApps.getOrNull(pos)?.let { launch(it) } } }
         layout.addView(title)
         layout.addView(sub)
         layout.addView(input,LinearLayout.LayoutParams(-1,-2))
         layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
         layout.addView(row,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(phoneFiles,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(videoDownload,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(allFilesAccess,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(openWhatsApp,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(openBusiness,LinearLayout.LayoutParams(-1,-2))
         layout.addView(status)
-        layout.addView(search,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         setContentView(layout)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::list.isInitialized) {
-            loadApps()
-            if (hasAllFilesAccess()) status.text = "All files access enabled. Phone storage permission is ready."
-        }
+
     }
 
     private fun loadApps() {
@@ -243,26 +219,19 @@ class MainActivity : Activity() {
     }
 
     private fun handle(command:String) {
-        val videoCommand=norm(command)
-        if (videoCommand in listOf("video downloader","download video","वीडियो डाउनलोडर","वीडियो डाउनलोड करो","वीडियो डाउनलोड")) { openVideoDownloader(); return }
-        if (handlePhoneFileRequest(command)) return
         if (handleWhatsAppChatRequest(command)) return
-        if (handleWhatsAppRequest(command)) return
-        if (handleCallRequest(command)) return
-        if (handleMediaRequest(command)) return
-        if (handleUniversalAppRequest(command)) return
-        val q = commandName(command)
-        if (q.isBlank()) { status.text = "Say or type an app name."; return }
-        val qForms=forms(q)
-        val best = apps.firstOrNull { app -> qForms.any { it in forms(app.label) || it in forms(app.packageName) } }
-            ?: apps.firstOrNull { app -> qForms.any { qf -> forms(app.label).any { af -> af.contains(qf) || qf.contains(af) } } }
-            ?: apps.map { it to similarity(latinize(q), latinize(it.label)) }.filter { it.second >= 0.62 }.maxByOrNull { it.second }?.first
-        if (best != null) launch(best)
-        else { status.text = "No app found for ‘$q’. Choose from the app list or type its name in English/Hinglish."; showApps("") }
+        val q = norm(command)
+        val business = q.contains("whatsapp business") || q.contains("wa business") || q.contains("व्हाट्सएप बिजनेस") || q.contains("व्हाट्स ऐप बिजनेस")
+        val asksWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप") || q.contains("व्हाट्स ऐप") || q == "wa"
+        if (asksWhatsApp) { openWhatsAppApp(if (business) "com.whatsapp.w4b" else "com.whatsapp"); return }
+        status.text = "यह WhatsApp कमांड समझ नहीं आया। उदाहरण: राहुल की WhatsApp चैट खोलो।"
     }
 
-
-
+    private fun openWhatsAppApp(targetPackage: String) {
+        val launch = packageManager.getLaunchIntentForPackage(targetPackage)
+        if (launch == null) { status.text = if (targetPackage == "com.whatsapp.w4b") "WhatsApp Business installed नहीं है।" else "WhatsApp installed नहीं है।"; return }
+        try { startActivity(launch); status.text = "WhatsApp खोल रहा हूँ…" } catch (e: Exception) { status.text = "WhatsApp नहीं खुल पाया: ${e.localizedMessage}" }
+    }
     // Resolve a spoken contact name, then open the system dialer for user-confirmed calling.
 
     private fun handlePhoneFileRequest(command:String):Boolean {
