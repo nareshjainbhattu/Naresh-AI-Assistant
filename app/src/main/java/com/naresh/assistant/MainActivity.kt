@@ -255,24 +255,30 @@ class MainActivity : Activity() {
     private fun handleWhatsAppChatRequest(command: String): Boolean {
         val q = norm(command)
         val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
-        val chatIntent = listOf("chat","chat box","conversation","message","मैसेज","चैट","चैट बॉक्स","बात").any { q.contains(it) } &&
-            listOf("open","खोल","ओपन","khol","kholo","open karo","खोलो").any { q.contains(it) }
-        if (!mentionsWhatsApp || !chatIntent) return false
+        val hasChatWord = listOf("chat", "conversation", "message", "चैट", "मैसेज", "बात").any { q.contains(it) }
+        val hasOpenWord = listOf("open", "launch", "start", "खोल", "ओपन", "khol", "kholo", "open karo", "khol do").any { q.contains(it) }
+        if (!mentionsWhatsApp || !hasChatWord || !hasOpenWord) return false
 
+        val business = Regex("\\bwhats? ?app business\\b").containsMatchIn(q) ||
+            q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
         var name = q
-        // Strip command grammar in both English and Hindi, leaving only the saved contact name.
-        listOf("whatsapp business","whats app business","व्हाट्सएप बिजनेस",
-            "whatsapp","whats app","व्हाट्सएप","chat box","chat","conversation","message",
-            "the","a","an","of","in","on","for","to","please","open","opened","launch",
-            "karo","kar do","kholo","khol do","khol","mein","me","par","ka","ki","ke",
-            "मैसेज","चैट बॉक्स","चैट","बात","को","का","की","के","में","पर",
-            "खोलो","खोल","ओपन","करो","कर दो","करना","जरा","मुझे")
-            .sortedByDescending { it.length }.forEach { word ->
-                name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
-            }
+        // Remove common English, Hindi and Hinglish command phrases before matching the saved contact.
+        val removals = listOf(
+            "open the chat of", "open chat of", "open chat for", "open chat with",
+            "open the conversation with", "open conversation with", "open the message of",
+            "whatsapp business", "whats app business", "whatsapp", "whats app",
+            "in business", "on whatsapp", "in whatsapp", "on the whatsapp", "in the whatsapp",
+            "chat box", "conversation", "message", "chat", "please", "the", "of", "with", "in", "on", "for", "to",
+            "व्हाट्सएप बिजनेस", "व्हाट्सएप", "चैट बॉक्स", "चैट", "मैसेज", "बात",
+            "खोलकर", "खोल दो", "खोलो", "खोल", "ओपन करो", "ओपन", "कर दो", "करो", "करना",
+            "kholkar", "khol do", "kholo", "khol", "open karo", "kar do", "karo",
+            "mein", "me", "par", "ka", "ki", "ke", "ko", "जरा", "मुझे", "please"
+        )
+        removals.sortedByDescending { it.length }.forEach { word ->
+            name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
+        }
         name = norm(name)
         if (name.isBlank()) { status.text = "किस व्यक्ति की WhatsApp chat खोलनी है?"; return true }
-        val business = q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
         val targetPackage = if (business) "com.whatsapp.w4b" else "com.whatsapp"
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingWhatsAppChatName = name
