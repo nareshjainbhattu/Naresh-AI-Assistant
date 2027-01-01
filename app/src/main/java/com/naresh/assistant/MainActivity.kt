@@ -34,6 +34,9 @@ class MainActivity : Activity() {
     private var pendingPhoneFileQuery: String? = null
     private var pendingWhatsAppChatName: String? = null
     private var pendingWhatsAppPackage: String = "com.whatsapp"
+    private var lastDocumentResults: List<Pair<String, Uri>> = emptyList()
+    private var restoreDocumentResultsOnResume = false
+    private var documentResultsDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +44,14 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.rgb(11,18,32)
         buildUi()
         loadApps()
+        if (savedInstanceState != null) {
+            val names = savedInstanceState.getStringArrayList("doc_result_names").orEmpty()
+            val uris = savedInstanceState.getStringArrayList("doc_result_uris").orEmpty()
+            lastDocumentResults = names.zip(uris).mapNotNull { (name, uri) ->
+                try { name to Uri.parse(uri) } catch (_: Exception) { null }
+            }
+            restoreDocumentResultsOnResume = savedInstanceState.getBoolean("doc_restore_on_resume", false)
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
     }
@@ -96,6 +107,17 @@ class MainActivity : Activity() {
             loadApps()
             if (hasAllFilesAccess()) status.text = "All files access enabled. Phone storage permission is ready."
         }
+        if (restoreDocumentResultsOnResume && lastDocumentResults.isNotEmpty()) {
+            restoreDocumentResultsOnResume = false
+            showDocumentResults()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList("doc_result_names", ArrayList(lastDocumentResults.map { it.first }))
+        outState.putStringArrayList("doc_result_uris", ArrayList(lastDocumentResults.map { it.second.toString() }))
+        outState.putBoolean("doc_restore_on_resume", restoreDocumentResultsOnResume)
     }
 
     private fun loadApps() {
@@ -562,32 +584,40 @@ class MainActivity : Activity() {
                     status.text=if (roots.isEmpty()) "No matching file found in shared phone storage." else "No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
                     return@runOnUiThread
                 }
-                if(found.size==1) {
-                    status.text="Opening: " + found[0].first
-                    openWhatsAppFile(found[0].second)
-                    return@runOnUiThread
-                }
-                status.text="Found " + found.size + " possible matches. Open a file to check it; this list will stay available."
-                val resultsView=ListView(this).apply {
-                    adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_list_item_1,
-                        found.mapIndexed { index,item -> "${index+1}. ${item.first}" })
-                    setOnItemClickListener { _,_,which,_ ->
-                        status.text="Checking file ${which+1} of ${found.size}: ${found[which].first}"
-                        openWhatsAppFile(found[which].second)
-                    }
-                }
-                val resultsDialog=AlertDialog.Builder(this)
-                    .setTitle("Matching documents (${found.size})")
-                    .setView(resultsView)
-                    .setPositiveButton("Close",null)
-                    .create()
-                resultsDialog.show()
-                resultsDialog.window?.setLayout(
-                    (resources.displayMetrics.widthPixels*0.92f).toInt(),
-                    (resources.displayMetrics.heightPixels*0.72f).toInt()
-                )
+                lastDocumentResults = found.toList()
+                status.text="Found " + found.size + " matching document(s). Select one to open; returning from the viewer will bring this list back."
+                showDocumentResults()
             }
         }.start()
+    }
+
+    private fun showDocumentResults() {
+        if (lastDocumentResults.isEmpty() || isFinishing) return
+        documentResultsDialog?.dismiss()
+        val results = lastDocumentResults
+        val resultsView = ListView(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1,
+                results.mapIndexed { index, item -> "${index + 1}. ${item.first}" })
+            setOnItemClickListener { _, _, which, _ ->
+                val selected = results.getOrNull(which) ?: return@setOnItemClickListener
+                restoreDocumentResultsOnResume = true
+                documentResultsDialog?.dismiss()
+                documentResultsDialog = null
+                status.text = "Opening: ${selected.first}"
+                openWhatsAppFile(selected.second)
+            }
+        }
+        documentResultsDialog = AlertDialog.Builder(this)
+            .setTitle("Matching documents (${results.size})")
+            .setView(resultsView)
+            .setPositiveButton("Close", null)
+            .create()
+        documentResultsDialog?.setOnDismissListener { documentResultsDialog = null }
+        documentResultsDialog?.show()
+        documentResultsDialog?.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.72f).toInt()
+        )
     }
 
     private fun readOfficeText(uri:Uri, extension:String):String {
@@ -646,14 +676,14 @@ class MainActivity : Activity() {
     }
 
     private fun collectSearchableFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
-        if(depth>12 || out.size>=500) return
+        if(depth>20 || out.size>=2000) return
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parentId)
         val projection=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
         try { contentResolver.query(children,projection,null,null,DocumentsContract.Document.COLUMN_LAST_MODIFIED+" DESC")?.use { cur ->
             val idCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val mimeCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            while(cur.moveToNext() && out.size<500) {
+            while(cur.moveToNext() && out.size<2000) {
                 val id=cur.getString(idCol) ?: continue
                 val name=cur.getString(nameCol) ?: "WhatsApp document"
                 val mime=cur.getString(mimeCol) ?: ""
