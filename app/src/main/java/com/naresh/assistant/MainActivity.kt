@@ -20,6 +20,8 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
+    private val apps = mutableListOf<AppEntry>()
+    data class AppEntry(val label: String, val packageName: String)
     private var speech: SpeechRecognizer? = null
     private var pendingCallName: String? = null
     private var pendingSimSlot: Int? = null
@@ -905,7 +907,7 @@ class MainActivity : Activity() {
         return 1.0-prev[bb.length].toDouble()/maxOf(aa.length,bb.length,1)
     }
 
-    private fun listen() {
+    private fun launch(app: AppEntry) { val intent = packageManager.getLaunchIntentForPackage(app.packageName); if (intent != null) try { startActivity(intent) } catch (_: Exception) { status.text = "Could not open ${app.label}." } }\n\n    private fun listen() {
         if(!SpeechRecognizer.isRecognitionAvailable(this)){ status.text="Speech recognition is unavailable on this phone."; return }
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41);return}
         if (speech == null) speech=SpeechRecognizer.createSpeechRecognizer(this)
