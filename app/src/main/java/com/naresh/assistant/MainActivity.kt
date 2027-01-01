@@ -41,8 +41,31 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.rgb(11,18,32)
         buildUi()
         loadApps()
+        handleIncomingShare(intent)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShare(intent)
+    }
+
+    private fun handleIncomingShare(intent: Intent?) {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return
+        val shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
+            ?: intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.toString()
+            ?: return
+        if (shared.isBlank()) return
+        input.setText(shared)
+        status.text = "Shared link received. Review it and tap Run command."
+        AlertDialog.Builder(this)
+            .setTitle("Link received")
+            .setMessage("The shared link has been sent to Naresh AI Assistant. Tap Video Downloader to process supported public media. Some platforms provide only a post page link; those require an official permitted download method.")
+            .setPositiveButton("Video Downloader") { _, _ -> openVideoDownloader(shared) }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun buildUi() {
@@ -172,11 +195,12 @@ class MainActivity : Activity() {
         return norm(q)
     }
 
-    private fun openVideoDownloader() {
+    private fun openVideoDownloader(prefill:String = "") {
         val box=EditText(this).apply {
             hint="Paste a direct, downloadable public video URL (MP4/WebM/MOV)"
             setSingleLine(false)
             minLines=2
+            setText(prefill)
         }
         AlertDialog.Builder(this)
             .setTitle("Naresh Video Downloader")
