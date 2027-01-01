@@ -276,11 +276,13 @@ class MainActivity : Activity() {
     private fun handleWhatsAppChatRequest(command: String): Boolean {
         val q = norm(command)
         val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
+        val mentionsBusiness = q.contains("business") || q.contains("बिजनेस")
         val hasChatWord = listOf("chat", "conversation", "message", "चैट", "मैसेज", "बात").any { q.contains(it) }
-        val hasOpenWord = listOf("open", "launch", "start", "खोल", "ओपन", "khol", "kholo", "open karo", "khol do").any { q.contains(it) }
-        if (!mentionsWhatsApp || !hasChatWord || !hasOpenWord) return false
+        val hasOpenWord = listOf("open", "launch", "start", "खोल", "ओपन", "khol", "kholo", "open karo", "khol do", "खोलना").any { q.contains(it) }
+        // A named-chat command should work even when the user does not repeat the word WhatsApp.
+        if (!hasChatWord || !hasOpenWord) return false
 
-        val business = Regex("\\bwhats? ?app business\\b").containsMatchIn(q) ||
+        val business = mentionsBusiness || Regex("\\bwhats? ?app business\\b").containsMatchIn(q) ||
             q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
         var name = q
         // Remove common English, Hindi and Hinglish command phrases before matching the saved contact.
@@ -293,7 +295,7 @@ class MainActivity : Activity() {
             "व्हाट्सएप बिजनेस", "व्हाट्सएप", "चैट बॉक्स", "चैट", "मैसेज", "बात",
             "खोलकर", "खोल दो", "खोलो", "खोल", "ओपन करो", "ओपन", "कर दो", "करो", "करना",
             "kholkar", "khol do", "kholo", "khol", "open karo", "kar do", "karo",
-            "mein", "me", "par", "ka", "ki", "ke", "ko", "जरा", "मुझे", "please"
+            "mein", "me", "par", "ka", "ki", "ke", "ko", "ca", "सीए", "जरा", "मुझे", "please"
         )
         removals.sortedByDescending { it.length }.forEach { word ->
             name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
@@ -301,6 +303,10 @@ class MainActivity : Activity() {
         name = norm(name)
         if (name.isBlank()) { status.text = "किस व्यक्ति की WhatsApp chat खोलनी है?"; return true }
         val targetPackage = if (business) "com.whatsapp.w4b" else "com.whatsapp"
+        if (packageManager.getLaunchIntentForPackage(targetPackage) == null) {
+            status.text = if (business) "WhatsApp Business is not installed or enabled on this phone." else "WhatsApp is not installed or enabled on this phone."
+            return true
+        }
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingWhatsAppChatName = name
             pendingWhatsAppPackage = targetPackage
