@@ -693,7 +693,7 @@ class MainActivity : Activity() {
             "चलाओ","चला दो","बजा दो","प्ले करो","प्ले","play","चलाना","सुनना","सुनाओ",
             "chalao","chala do","bajao","play karo","play kar","please play",
             "का","की","के","वाला","वाली","वाले","मुझे","मेरे","मेरा","मेरी",
-            "कर दो","करो","दो","है"
+            "कर दो","करो","दो","है","karo","kar do","karna","kar dena","bajao","sunao","suna do","lagao","lagao na"
         )
         commandWords.sortedByDescending { it.length }.forEach { word ->
             query = query.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
