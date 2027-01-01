@@ -367,14 +367,14 @@ class MainActivity : Activity() {
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                 try {
                     val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-                    for(item in candidates.take(500)) {
+                    for(item in candidates.take(120)) {
                         var body=""
                         try {
                             val mime=contentResolver.getType(item.second).orEmpty()
                             if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                        for(pageIndex in 0 until minOf(renderer.pageCount,15)) {
+                                        for(pageIndex in 0 until minOf(renderer.pageCount,5)) {
                                             renderer.openPage(pageIndex).use { page ->
                                                 val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
                                                 page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -807,7 +807,7 @@ class MainActivity : Activity() {
     private fun listen() {
         if(!SpeechRecognizer.isRecognitionAvailable(this)){ status.text="Speech recognition is unavailable on this phone."; return }
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41);return}
-        speech?.destroy(); speech=SpeechRecognizer.createSpeechRecognizer(this)
+        if (speech == null) speech=SpeechRecognizer.createSpeechRecognizer(this)
         speech?.setRecognitionListener(object: android.speech.RecognitionListener {
             override fun onReadyForSpeech(p:Bundle?) { status.text="Listening…" }
             override fun onBeginningOfSpeech() {}
@@ -823,7 +823,8 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-IN")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"en-IN")
-            putExtra(RecognizerIntent.EXTRA_PROMPT,"Say an app name or YouTube song title in English or Hinglish")
+            putExtra(RecognizerIntent.EXTRA_PROMPT,"Say an app name or command")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1)
             putExtra(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES, arrayListOf("en-IN","en-US","en-GB"))
         }
         speech?.startListening(i)
