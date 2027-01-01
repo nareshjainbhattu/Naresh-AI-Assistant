@@ -507,7 +507,6 @@ class MainActivity : Activity() {
                         if(matchCount(haystack)>=needed && found.none { it.second==item.second }) found.add(item)
                     }
                 } finally { recognizer.close() }
-                }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
                 progressDialog.dismiss()
