@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
-        val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { choosePhoneFolder(null) } }
+        val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { openPhoneFilesSearch() } }
         val allFilesAccess=Button(this).apply {
             text="Grant All Internal Storage Access"
             setOnClickListener { requestAllFilesAccess() }
@@ -193,8 +193,20 @@ class MainActivity : Activity() {
         val asks=words.any { q.contains(it) } || (q.contains("file") && (q.contains("find") || q.contains("search") || q.contains("ढूंढ") || q.contains("खोज")))
         if(!asks) return false
         val query=q.replace(Regex("(?i)phone|my|files?|file explorer|find|search|please|ढूंढो|ढूंढ|खोजो|खोज|मेरी|मेरे|फोन|में|की")," ").trim()
-        choosePhoneFolder(query.ifBlank { null })
+        if (!hasAllFilesAccess()) requestAllFilesAccess()
+        else if (query.isBlank()) openPhoneFilesSearch()
+        else runDocumentSearch(query, emptyList())
         return true
+    }
+
+    private fun openPhoneFilesSearch() {
+        if (!hasAllFilesAccess()) { requestAllFilesAccess(); return }
+        val box=EditText(this).apply { hint="Enter file name or words inside the file"; setSingleLine(false); minLines=2 }
+        AlertDialog.Builder(this).setTitle("Search all phone storage")
+            .setMessage("Search shared internal storage for PDFs, photos and common documents.")
+            .setView(box)
+            .setPositiveButton("Search") { _,_ -> runDocumentSearch(box.text.toString().trim(), emptyList()) }
+            .setNegativeButton("Cancel",null).show()
     }
 
     private fun hasAllFilesAccess(): Boolean =
@@ -326,19 +338,19 @@ class MainActivity : Activity() {
 
     private fun runDocumentSearch(query:String,roots:List<Uri>) {
         if(query.isBlank()) { status.text="Please tell me which document you need."; return }
-        status.text="Searching WhatsApp documents and photos…"
+        status.text=if (roots.isEmpty()) "Searching all phone storage…" else "Searching WhatsApp documents and photos…"
         val progressLayout=android.widget.LinearLayout(this).apply {
             orientation=android.widget.LinearLayout.HORIZONTAL
             gravity=android.view.Gravity.CENTER_VERTICAL
             setPadding(48,36,48,36)
             addView(android.widget.ProgressBar(this@MainActivity).apply { isIndeterminate=true })
             addView(android.widget.TextView(this@MainActivity).apply {
-                text="Searching WhatsApp documents and photos…\nPlease wait. This window will stay open until the search finishes."
+                text=if (roots.isEmpty()) "Searching all phone storage…\nPlease wait. This window will stay open until the search finishes." else "Searching WhatsApp documents and photos…\nPlease wait. This window will stay open until the search finishes."
                 textSize=16f
                 setPadding(32,0,0,0)
             },android.widget.LinearLayout.LayoutParams(0,android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,1f))
         }
-        val progressDialog=AlertDialog.Builder(this).setTitle("Searching WhatsApp").setView(progressLayout).setCancelable(false).create()
+        val progressDialog=AlertDialog.Builder(this).setTitle(if (roots.isEmpty()) "Searching phone storage" else "Searching WhatsApp").setView(progressLayout).setCancelable(false).create()
         progressDialog.setCanceledOnTouchOutside(false)
         progressDialog.show()
         progressDialog.setCancelable(false)
@@ -348,7 +360,8 @@ class MainActivity : Activity() {
             val candidates=mutableListOf<Pair<String,Uri>>()
             var searchError:String?=null
             try {
-                roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
+                if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
+                else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
                 val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                 try {
@@ -391,7 +404,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 if(found.isEmpty()) {
-                    status.text="No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
+                    status.text=if (roots.isEmpty()) "No matching file found in shared phone storage." else "No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
                     return@runOnUiThread
                 }
                 if(found.size==1) {
@@ -405,6 +418,36 @@ class MainActivity : Activity() {
                 }.setNegativeButton("Close",null).show()
             }
         }.start()
+    }
+
+    private fun collectAllSharedStorageFiles(out:MutableList<Pair<String,Uri>>) {
+        if (!hasAllFilesAccess()) throw SecurityException("Allow access to manage all files in Android Settings first.")
+        val collection=android.provider.MediaStore.Files.getContentUri("external")
+        val projection=arrayOf(android.provider.MediaStore.Files.FileColumns._ID,
+            android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME,
+            android.provider.MediaStore.Files.FileColumns.MIME_TYPE)
+        val selection="(${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MIME_TYPE} IN (?,?,?,?))"
+        val args=arrayOf(
+            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_NONE.toString(),
+            "application/pdf","application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        contentResolver.query(collection,projection,selection,args,
+            android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED+" DESC")?.use { cur ->
+            val idCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns._ID)
+            val nameCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME)
+            while(cur.moveToNext() && out.size<5000) {
+                val id=cur.getLong(idCol)
+                val name=cur.getString(nameCol) ?: continue
+                val lower=name.lowercase(Locale.ROOT)
+                if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                    lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
+                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx")) {
+                    out.add(name to android.content.ContentUris.withAppendedId(collection,id))
+                }
+            }
+        }
     }
 
     private fun collectSearchableFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
