@@ -68,6 +68,7 @@ class MainActivity : Activity() {
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
         val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { openPhoneFilesSearch() } }
+        val videoDownload=Button(this).apply { text="Video Downloader"; setOnClickListener { openVideoDownloader() } }
         val allFilesAccess=Button(this).apply {
             text="Grant All Internal Storage Access"
             setOnClickListener { requestAllFilesAccess() }
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
         layout.addView(row,LinearLayout.LayoutParams(-1,-2))
         layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
         layout.addView(phoneFiles,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(videoDownload,LinearLayout.LayoutParams(-1,-2))
         layout.addView(allFilesAccess,LinearLayout.LayoutParams(-1,-2))
         layout.addView(status)
         layout.addView(search,LinearLayout.LayoutParams(-1,-2))
@@ -170,7 +172,55 @@ class MainActivity : Activity() {
         return norm(q)
     }
 
+    private fun openVideoDownloader() {
+        val box=EditText(this).apply {
+            hint="Paste a direct, downloadable public video URL (MP4/WebM/MOV)"
+            setSingleLine(false)
+            minLines=2
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Naresh Video Downloader")
+            .setMessage("Downloads public videos when the link directly points to a video file and downloading is permitted. Platform pages, private videos and DRM-protected streams are not bypassed.")
+            .setView(box)
+            .setPositiveButton("Download") { _,_ -> downloadDirectVideo(box.text.toString().trim()) }
+            .setNegativeButton("Cancel",null)
+            .show()
+    }
+
+    private fun downloadDirectVideo(rawUrl:String) {
+        try {
+            val uri=Uri.parse(rawUrl)
+            val scheme=uri.scheme?.lowercase(Locale.ROOT)
+            if ((scheme!="https" && scheme!="http") || uri.host.isNullOrBlank()) {
+                status.text="Please paste a valid public video URL."
+                return
+            }
+            val path=uri.path?.lowercase(Locale.ROOT) ?: ""
+            val supported=listOf(".mp4",".webm",".mov",".m4v").any { path.endsWith(it) }
+            if(!supported) {
+                status.text="This is a platform page or unsupported link. Use the platform's official Download/Share option, or paste a direct MP4/WebM/MOV link."
+                return
+            }
+            val fileName=(uri.lastPathSegment ?: "video.mp4").replace(Regex("[^A-Za-z0-9._-]"),"_")
+            val request=android.app.DownloadManager.Request(uri)
+                .setTitle(fileName)
+                .setDescription("Downloading permitted public video")
+                .setMimeType("video/*")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,fileName)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+            val manager=getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            manager.enqueue(request)
+            status.text="Download started. Check your Downloads folder."
+        } catch(e:Exception) {
+            status.text="Could not start download: " + (e.message ?: "Please check the link.")
+        }
+    }
+
     private fun handle(command:String) {
+        val videoCommand=norm(command)
+        if (videoCommand in listOf("video downloader","download video","वीडियो डाउनलोडर","वीडियो डाउनलोड करो","वीडियो डाउनलोड")) { openVideoDownloader(); return }
         if (handlePhoneFileRequest(command)) return
         if (handleWhatsAppChatRequest(command)) return
         if (handleWhatsAppRequest(command)) return
