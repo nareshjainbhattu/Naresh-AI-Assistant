@@ -295,9 +295,13 @@ class MainActivity : Activity() {
                     val actual=norm(latinize(n))
                     val wantedTokens=wanted.split(" ").filter { it.length>1 }
                     val actualTokens=actual.split(" ").filter { it.length>1 }
-                    val hits=wantedTokens.count { w -> actualTokens.any { a -> a==w || a.startsWith(w) || w.startsWith(a) } }
-                    if (wanted==actual || (wantedTokens.isNotEmpty() && hits==wantedTokens.size) ||
-                        (wanted.length>=5 && similarity(wanted,actual)>=0.82)) {
+                    val hits=wantedTokens.count { w -> actualTokens.any { a ->
+                        a==w || a.startsWith(w) || w.startsWith(a) ||
+                        (minOf(w.length,a.length)>=4 && similarity(w,a)>=0.72)
+                    } }
+                    val tokenCoverage=hits.toDouble()/maxOf(wantedTokens.size,1)
+                    if (wanted==actual || (wantedTokens.isNotEmpty() && tokenCoverage>=0.80) ||
+                        (wanted.length>=5 && similarity(wanted,actual)>=0.76)) {
                         if(matches.none { it.second==p }) matches.add(n to p)
                     }
                 }
@@ -453,19 +457,26 @@ class MainActivity : Activity() {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
                 val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
-                // First pass is filename-only and does not initialize OCR at all.
-                val filenameMatches=candidates.filter { item ->
-                    val name=norm(item.first)
-                    terms.count { name.contains(it) }>=needed
+                fun tokenMatch(term:String,haystack:String):Boolean {
+                    val words=norm(haystack).split(" ").filter { it.isNotBlank() }
+                    return words.any { word ->
+                        word.contains(term) || term.contains(word) ||
+                        (minOf(word.length,term.length)>=4 && similarity(word,term)>=0.72)
+                    }
                 }
+                fun matchCount(haystack:String):Int = terms.count { tokenMatch(it,haystack) }
+                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                val filenameMatches=candidates.filter { item -> matchCount(item.first)>=needed }
                 found.addAll(filenameMatches)
-                // OCR is initialized only when no filename matches; keep fallback bounded for speed.
-                if(filenameMatches.isEmpty()) {
-                    val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
-                        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-                    try {
-                    val scanItems=candidates.take(40)
+                // OCR scans document contents too, so invoice issuer names can match even if not in filename.
+                val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                try {
+                    val scanItems=candidates.filter { item ->
+                        item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") || it.endsWith(".jpg") ||
+                            it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") ||
+                            it.endsWith(".heic") || it.endsWith(".txt") }
+                    }.take(120)
                     for(item in scanItems) {
                         var body=""
                         try {
@@ -492,11 +503,10 @@ class MainActivity : Activity() {
                                 body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
                             }
                         } catch (_:Exception) {}
-                        val haystack=(norm(item.first)+" "+norm(body))
-                        val hits=terms.count { haystack.contains(it) }
-                        if(hits>=needed) found.add(item)
+                        val haystack=norm(item.first)+" "+norm(body)
+                        if(matchCount(haystack)>=needed && found.none { it.second==item.second }) found.add(item)
                     }
-                    } finally { recognizer.close() }
+                } finally { recognizer.close() }
                 }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
