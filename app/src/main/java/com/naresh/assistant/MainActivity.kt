@@ -66,6 +66,10 @@ class MainActivity : Activity() {
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
         val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { choosePhoneFolder(null) } }
+        val allFilesAccess=Button(this).apply {
+            text="Grant All Internal Storage Access"
+            setOnClickListener { requestAllFilesAccess() }
+        }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
         status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
@@ -77,6 +81,7 @@ class MainActivity : Activity() {
         layout.addView(row,LinearLayout.LayoutParams(-1,-2))
         layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
         layout.addView(phoneFiles,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(allFilesAccess,LinearLayout.LayoutParams(-1,-2))
         layout.addView(status)
         layout.addView(search,LinearLayout.LayoutParams(-1,-2))
         layout.addView(list,LinearLayout.LayoutParams(-1,0,1f))
@@ -85,7 +90,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::list.isInitialized) loadApps()
+        if (::list.isInitialized) {
+            loadApps()
+            if (hasAllFilesAccess()) status.text = "All files access enabled. Phone storage permission is ready."
+        }
     }
 
     private fun loadApps() {
@@ -187,6 +195,33 @@ class MainActivity : Activity() {
         val query=q.replace(Regex("(?i)phone|my|files?|file explorer|find|search|please|ढूंढो|ढूंढ|खोजो|खोज|मेरी|मेरे|फोन|में|की")," ").trim()
         choosePhoneFolder(query.ifBlank { null })
         return true
+    }
+
+    private fun hasAllFilesAccess(): Boolean =
+        android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager()
+
+    private fun requestAllFilesAccess() {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            status.text = "All files access is not required on this Android version."
+            return
+        }
+        if (hasAllFilesAccess()) {
+            status.text = "All files access is already enabled."
+            return
+        }
+        try {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+            intent.data = Uri.parse("package:$packageName")
+            startActivity(intent)
+            status.text = "Enable Allow access to manage all files, then return to Naresh AI."
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                status.text = "Find Naresh AI and enable Allow access to manage all files."
+            } catch (_: Exception) {
+                status.text = "Could not open All files access settings."
+            }
+        }
     }
 
     private fun choosePhoneFolder(query:String?) {
