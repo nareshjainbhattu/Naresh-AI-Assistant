@@ -260,10 +260,13 @@ class MainActivity : Activity() {
         if (!mentionsWhatsApp || !chatIntent) return false
 
         var name = q
-        listOf("whatsapp business","whats app business","व्हाट्सएप बिजनेस","whatsapp","whats app","व्हाट्सएप",
-            "chat box","chat","conversation","message","मैसेज","चैट बॉक्स","चैट","बात",
-            "please","open","opened","karo","kar do","kholo","khol do","khol","mein","me","par","ka","ki","ke",
-            "को","का","की","के","में","पर","खोलो","खोल","ओपन","करो","कर दो","करना","जरा","मुझे","की")
+        // Strip command grammar in both English and Hindi, leaving only the saved contact name.
+        listOf("whatsapp business","whats app business","व्हाट्सएप बिजनेस",
+            "whatsapp","whats app","व्हाट्सएप","chat box","chat","conversation","message",
+            "the","a","an","of","in","on","for","to","please","open","opened","launch",
+            "karo","kar do","kholo","khol do","khol","mein","me","par","ka","ki","ke",
+            "मैसेज","चैट बॉक्स","चैट","बात","को","का","की","के","में","पर",
+            "खोलो","खोल","ओपन","करो","कर दो","करना","जरा","मुझे")
             .sortedByDescending { it.length }.forEach { word ->
                 name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
             }
