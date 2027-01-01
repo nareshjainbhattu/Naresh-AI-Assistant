@@ -13,6 +13,10 @@ import java.net.URLDecoder
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.youtubedl_android.FFmpeg
+import com.yausername.youtubedl_android.Aria2c
 
 class MainActivity : Activity() {
     private lateinit var link: EditText
@@ -21,6 +25,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
+        try { YoutubeDL.getInstance().init(this); FFmpeg.getInstance().init(this); Aria2c.getInstance().init(this); status.text = "Built-in download engine ready." } catch (e: Exception) { status.text = "Engine setup: ${e.message}" }
         acceptShare(intent)
     }
 
@@ -152,64 +157,37 @@ class MainActivity : Activity() {
 
     private fun downloadLink(raw: String) {
         val uri = Uri.parse(raw)
-        val scheme = uri.scheme?.lowercase(Locale.ROOT)
-        if ((scheme != "https" && scheme != "http") || uri.host.isNullOrBlank()) {
-            status.text = "Please paste a valid public URL."
-            return
-        }
-        status.text = "Checking public page for downloadable media…"
+        if ((uri.scheme != "https" && uri.scheme != "http") || uri.host.isNullOrBlank()) { status.text = "Please paste a valid public URL."; return }
+        status.text = "Analyzing with built-in yt-dlp…"
         Thread {
             try {
-                val connection = (URL(raw).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 20000
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-                    setRequestProperty("Accept", "text/html,application/xhtml+xml,video/*,image/*,*/*;q=0.8")
-                }
-                connection.connect()
-                val type = connection.contentType?.lowercase(Locale.ROOT) ?: ""
-                val mediaUrls = mutableListOf<Pair<String,String>>()
-                if (type.startsWith("video/") || type.startsWith("image/")) {
-                    mediaUrls.add(raw to type)
-                } else {
-                    val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(5_000_000) }
-                    val metaTags = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html).map { it.value }.toList()
-                    for (tag in metaTags) {
-                        val key = Regex("""(?:property|name)\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.lowercase(Locale.ROOT) ?: continue
-                        if (key !in listOf("og:video","og:video:url","og:video:secure_url","og:image","og:image:url","twitter:player:stream","twitter:image")) continue
-                        val value = Regex("content\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1) ?: continue
-                        val candidate = Uri.parse(value.replace("&amp;","&"))
-                        val mediaScheme = candidate.scheme?.lowercase(Locale.ROOT)
-                        if ((mediaScheme == "https" || mediaScheme == "http") && !candidate.host.isNullOrBlank()) {
-                            val mediaType = if (key.contains("video") || key.contains("stream")) "video/*" else "image/*"
-                            mediaUrls.add(candidate.toString() to mediaType)
-                        }
-                    }
-                    val jsonMedia = Regex("(?i)[\\\"'](?:contentUrl|video_url|display_url|image_url)[\\\"']\\s*:\\s*[\\\"'](https?://[^\\\"']+)[\\\"']").findAll(html)
-                    for (match in jsonMedia) {
-                        val candidate = match.groupValues[1].replace("\\u0026","&").replace("\\/", "/")
-                        val lower = candidate.substringBefore("?").lowercase(Locale.ROOT)
-                        val mediaType = if (listOf(".mp4",".webm",".mov",".m4v").any { lower.endsWith(it) }) "video/*" else if (listOf(".jpg",".jpeg",".png",".webp").any { lower.endsWith(it) }) "image/*" else continue
-                        mediaUrls.add(candidate to mediaType)
-                    }
-                }
-                connection.disconnect()
-                val unique = mediaUrls.distinctBy { it.first }.take(20)
-                runOnUiThread {
-                    if (unique.isEmpty()) {
-                        status.text = "No public media URL was exposed by this page. This platform may require its official export/download method or may not expose media to third-party apps."
-                    } else {
-                        unique.forEachIndexed { index, item -> enqueueMedia(item.first, item.second, index + 1) }
-                        status.text = "Found ${unique.size} public media item(s). Download started in Downloads/Naresh Downloader."
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Could not read public page: ${e.message ?: "network or platform restriction"}" }
-            }
+                val dir = java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "completed").apply { mkdirs() }
+                val before = dir.listFiles()?.map { it.absolutePath }?.toSet() ?: emptySet()
+                val req = YoutubeDLRequest(raw)
+                req.addOption("--no-mtime")
+                req.addOption("--yes-playlist")
+                req.addOption("-f", "bv*+ba/b")
+                req.addOption("--merge-output-format", "mp4")
+                req.addOption("-o", dir.absolutePath + "/%(title).150B [%(id)s].%(ext)s")
+                YoutubeDL.getInstance().execute(req, { progress, eta -> runOnUiThread { status.text = "Downloading ${progress.toInt()}% · ETA ${eta}s" } })
+                val outputs = dir.listFiles()?.filter { it.isFile && it.length() > 0 && it.absolutePath !in before } ?: emptyList()
+                var saved = 0
+                outputs.forEach { f -> if (copyToDownloads(f)) saved++ }
+                runOnUiThread { status.text = "Finished: $saved file(s) saved in Downloads/Naresh Downloader." }
+            } catch (e: Exception) { runOnUiThread { status.text = "Download failed: ${e.message ?: "unsupported or restricted post"}" } }
         }.start()
     }
 
+    private fun copyToDownloads(file: java.io.File): Boolean {
+        return try {
+            val mime = when (file.extension.lowercase(Locale.ROOT)) { "mp4","m4v" -> "video/mp4"; "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "jpg","jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; else -> "application/octet-stream" }
+            val values = android.content.ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, file.name); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Naresh Downloader"); put(MediaStore.MediaColumns.IS_PENDING, 1) }
+            val collection = if (mime.startsWith("video/")) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else if (mime.startsWith("image/")) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val dest = contentResolver.insert(collection, values) ?: return false
+            contentResolver.openOutputStream(dest).use { out -> if (out == null) return false; file.inputStream().use { it.copyTo(out) } }
+            values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0); contentResolver.update(dest, values, null, null); true
+        } catch (_: Exception) { false }
+    }
     private fun enqueueMedia(rawUrl: String, mime: String, index: Int) {
         try {
             val uri = Uri.parse(rawUrl)
