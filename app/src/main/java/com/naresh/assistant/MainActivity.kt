@@ -963,3 +963,4 @@ class MainActivity : Activity() {
     }
     override fun onDestroy(){ speech?.destroy(); super.onDestroy() }
 }
+// Build trigger: v3.1 multilingual WA chat command update
