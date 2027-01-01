@@ -891,9 +891,14 @@ class MainActivity : Activity() {
 
     // More forgiving contact lookup: handles partial names, token order, common
     // speech-recognition spelling errors and Hindi/English transliteration.
+    // Phonetic contact matching for Hindi, Hinglish and English speech recognition.
     private fun contactNameMatchScore(spoken:String, saved:String):Double {
         fun clean(value:String):String {
-            val v = norm(latinize(value))
+            var v = norm(latinize(value)).lowercase(Locale.ROOT)
+            v = v.replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            // Common Hindi/Indian name spellings heard differently by speech recognition.
+            v = v.replace("w", "v").replace("ph", "f").replace("aa", "a")
+                .replace("ee", "i").replace("oo", "u").replace("ou", "u")
             val ignored = setOf("mr","mrs","ms","shri","shree","ji","sir","madam","bhai","bro")
             return v.split(" ").filter { it.isNotBlank() && it !in ignored }.joinToString(" ")
         }
@@ -904,23 +909,22 @@ class MainActivity : Activity() {
         val qt = q.split(" ").filter { it.length > 1 }
         val ct = c.split(" ").filter { it.length > 1 }
         if (qt.isEmpty() || ct.isEmpty()) return similarity(q,c)
-        val tokenScores = qt.map { token ->
-            ct.maxOfOrNull { candidate ->
-                when {
-                    token == candidate -> 1.0
-                    token.startsWith(candidate) || candidate.startsWith(token) ->
-                        minOf(token.length,candidate.length).toDouble()/maxOf(token.length,candidate.length)
-                    else -> similarity(token,candidate)
-                }
-            } ?: 0.0
-        }
-        val coverage = tokenScores.count { it >= 0.62 }.toDouble()/qt.size
-        val average = tokenScores.average()
+        // Match each spoken name part to its closest saved-contact name part, order-independent.
+        val scores = qt.map { token -> ct.maxOfOrNull { candidate ->
+            when {
+                token == candidate -> 1.0
+                token.startsWith(candidate) || candidate.startsWith(token) ->
+                    minOf(token.length,candidate.length).toDouble()/maxOf(token.length,candidate.length)
+                else -> similarity(token,candidate)
+            }
+        } ?: 0.0 }
+        val matched = scores.count { it >= 0.60 }.toDouble()/qt.size
+        val average = scores.average()
         val whole = similarity(q,c)
-        val compact = similarity(q.replace(" ",""),c.replace(" ",""))
-        return maxOf(coverage*0.72 + average*0.18 + whole*0.10, compact*0.82)
+        // Avoid accepting a single common first-name token when multiple words were spoken.
+        if (qt.size >= 2 && matched < 0.5) return whole * 0.55
+        return maxOf(matched*0.68 + average*0.22 + whole*0.10, whole*0.88)
     }
-
     private fun similarity(a:String,b:String):Double {
         if(a.isBlank()||b.isBlank()) return 0.0
         val aa=a.replace(" ",""); val bb=b.replace(" ","")
