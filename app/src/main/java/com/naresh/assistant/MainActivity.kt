@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private var pendingCallContact: String? = null
     private val waFiles = mutableListOf<Pair<String, Uri>>()
     private var pendingSaveUri: Uri? = null
+    private var pendingPhoneFileQuery: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
         val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
+        val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { choosePhoneFolder(null) } }
         row.addView(go,LinearLayout.LayoutParams(0,-2,1f))
         status=TextView(this).apply { text="Ready when you are"; setTextColor(mint); textSize=13f; gravity=Gravity.CENTER; setPadding(0,12,0,8) }
         val search=EditText(this).apply { hint="Filter app list"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF91A1B6.toInt()); addTextChangedListener(SimpleWatcher { showApps(it) }) }
@@ -74,6 +76,7 @@ class MainActivity : Activity() {
         layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
         layout.addView(row,LinearLayout.LayoutParams(-1,-2))
         layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(phoneFiles,LinearLayout.LayoutParams(-1,-2))
         layout.addView(status)
         layout.addView(search,LinearLayout.LayoutParams(-1,-2))
         layout.addView(list,LinearLayout.LayoutParams(-1,0,1f))
@@ -158,6 +161,7 @@ class MainActivity : Activity() {
     }
 
     private fun handle(command:String) {
+        if (handlePhoneFileRequest(command)) return
         if (handleWhatsAppRequest(command)) return
         if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
@@ -174,6 +178,24 @@ class MainActivity : Activity() {
 
 
     // Resolve a spoken contact name, then open the system dialer for user-confirmed calling.
+
+    private fun handlePhoneFileRequest(command:String):Boolean {
+        val q=norm(command)
+        val words=listOf("phone file","phone files","my files","file explorer","downloads","download folder","फोन की फाइल","फोन में फाइल","फाइल एक्सप्लोरर","डाउनलोड")
+        val asks=words.any { q.contains(it) } || (q.contains("file") && (q.contains("find") || q.contains("search") || q.contains("ढूंढ") || q.contains("खोज")))
+        if(!asks) return false
+        val query=q.replace(Regex("(?i)phone|my|files?|file explorer|find|search|please|ढूंढो|ढूंढ|खोजो|खोज|मेरी|मेरे|फोन|में|की")," ").trim()
+        choosePhoneFolder(query.ifBlank { null })
+        return true
+    }
+
+    private fun choosePhoneFolder(query:String?) {
+        pendingPhoneFileQuery=query
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        status.text="Choose a phone folder to search. You can select Downloads or Documents."
+        startActivityForResult(intent,74)
+    }
 
     private fun handleWhatsAppRequest(command: String): Boolean {
         val q = norm(command)
@@ -229,6 +251,14 @@ class MainActivity : Activity() {
         if(requestCode==72 && resultCode==RESULT_OK) {
             val dest=data?.data; val src=pendingSaveUri; pendingSaveUri=null
             if(dest!=null && src!=null) try { contentResolver.openInputStream(src)?.use { input -> contentResolver.openOutputStream(dest)?.use { output -> input.copyTo(output) } }; status.text="File saved." } catch(ex:Exception) { status.text="Save failed." }
+        }
+        if(requestCode==74 && resultCode==RESULT_OK) {
+            val uri=data?.data ?: return
+            val flags=data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try { contentResolver.takePersistableUriPermission(uri,flags) } catch (_:Exception) {}
+            val query=pendingPhoneFileQuery ?: ""
+            pendingPhoneFileQuery=null
+            runDocumentSearch(query.ifBlank { " " },listOf(uri))
         }
         if((requestCode==71 || requestCode==73) && resultCode==RESULT_OK) {
             val uri=data?.data ?: return
