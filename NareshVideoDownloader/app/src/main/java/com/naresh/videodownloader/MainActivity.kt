@@ -13,17 +13,19 @@ import java.net.URLDecoder
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
+import dev.ffmpegkit_maintained.ytdlp.YtDlp
+import dev.ffmpegkit_maintained.ytdlp.YtDlpRequest
 
 class MainActivity : Activity() {
     private lateinit var link: EditText
     private lateinit var status: TextView
+    private var cookiesFile: java.io.File? = null
+    private val pickCookiesRequest = 4102
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
-        try { YoutubeDL.getInstance().init(this); status.text = "Built-in download engine ready." } catch (e: Exception) { status.text = "Engine setup: ${e.message}" }
+        try { YtDlp.init(this); status.text = "Updated download engine ready." } catch (e: Exception) { status.text = "Engine setup: ${e.message}" }
         acceptShare(intent)
     }
 
@@ -65,6 +67,7 @@ class MainActivity : Activity() {
             text = "Download video"
             setOnClickListener { downloadLink(link.text.toString().trim()) }
         }
+        val cookies = Button(this).apply { text = "Import Instagram cookies (.txt)"; setOnClickListener { val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "text/*" }; startActivityForResult(pick, pickCookiesRequest) } }
         val paste = Button(this).apply {
             text = "Paste link"
             setOnClickListener {
@@ -83,9 +86,12 @@ class MainActivity : Activity() {
         root.addView(link, LinearLayout.LayoutParams(-1, -2))
         root.addView(download, LinearLayout.LayoutParams(-1, -2))
         root.addView(paste, LinearLayout.LayoutParams(-1, -2))
+        root.addView(cookies, LinearLayout.LayoutParams(-1, -2))
         root.addView(status)
         setContentView(root)
     }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { super.onActivityResult(requestCode, resultCode, data); if (requestCode == pickCookiesRequest && resultCode == RESULT_OK) { val uri = data?.data ?: return; try { val target = java.io.File(filesDir, "site-cookies.txt"); contentResolver.openInputStream(uri).use { input -> target.outputStream().use { output -> if (input == null) throw java.io.IOException("No file selected"); input.copyTo(output) } }; cookiesFile = target; status.text = "Cookies imported privately. Keep them secure; they act like your login." } catch (e: Exception) { status.text = "Cookie import failed: ${e.message}" } } }
 
     private fun acceptShare(intent: Intent?) {
         if (intent == null) return
@@ -156,26 +162,22 @@ class MainActivity : Activity() {
     private fun downloadLink(raw: String) {
         val uri = Uri.parse(raw)
         if ((uri.scheme != "https" && uri.scheme != "http") || uri.host.isNullOrBlank()) { status.text = "Please paste a valid public URL."; return }
-        status.text = "Analyzing with built-in yt-dlp…"
+        status.text = "Analyzing with updated yt-dlp…"
         Thread {
             try {
                 val dir = java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "completed").apply { mkdirs() }
                 val before = dir.listFiles()?.map { it.absolutePath }?.toSet() ?: emptySet()
-                val req = YoutubeDLRequest(raw)
-                req.addOption("--no-mtime")
-                req.addOption("--yes-playlist")
-                req.addOption("-f", "best[ext=mp4]/best")
-                req.addOption("--merge-output-format", "mp4")
-                req.addOption("-o", dir.absolutePath + "/%(title).150B [%(id)s].%(ext)s")
-                YoutubeDL.getInstance().execute(req, "NareshDownload") { progress, eta, line -> runOnUiThread { status.text = "Downloading ${progress.toInt()}% · ETA ${eta}s" } }
+                val req = YtDlpRequest(raw).setOutputTemplate(dir.absolutePath + "/%(title).150B [%(id)s].%(ext)s")
+                req.addOption("--no-mtime").addOption("--no-playlist").addOption("-f", "best[ext=mp4]/best")
+                cookiesFile?.let { if (it.exists()) req.addOption("--cookies", it.absolutePath) }
+                val response = YtDlp.execute(req) { progress, eta, line -> runOnUiThread { status.text = "Downloading ${progress.toInt()}% · ETA ${eta}s" } }
                 val outputs = dir.listFiles()?.filter { it.isFile && it.length() > 0 && it.absolutePath !in before } ?: emptyList()
                 var saved = 0
-                outputs.forEach { f -> if (copyToDownloads(f)) saved++ }
-                runOnUiThread { status.text = "Finished: $saved file(s) saved in Downloads/Naresh Downloader." }
+                outputs.forEach { file -> if (copyToDownloads(file)) saved++ }
+                runOnUiThread { status.text = if (response.isSuccess() && saved > 0) "Success: $saved file(s) saved in Downloads/Naresh Downloader." else "Download did not produce a saved file. ${response.errorOutput().take(700)}" }
             } catch (e: Exception) { runOnUiThread { status.text = "Download failed: ${e.message ?: "unsupported or restricted post"}" } }
         }.start()
     }
-
     private fun copyToDownloads(file: java.io.File): Boolean {
         return try {
             val mime = when (file.extension.lowercase(Locale.ROOT)) { "mp4","m4v" -> "video/mp4"; "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "jpg","jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; else -> "application/octet-stream" }
