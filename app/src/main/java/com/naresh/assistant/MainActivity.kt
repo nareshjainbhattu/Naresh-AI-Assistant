@@ -190,10 +190,13 @@ class MainActivity : Activity() {
 
     private fun handlePhoneFileRequest(command:String):Boolean {
         val q=norm(command)
-        val words=listOf("phone file","phone files","my files","file explorer","downloads","download folder","फोन की फाइल","फोन में फाइल","फाइल एक्सप्लोरर","डाउनलोड")
-        val asks=words.any { q.contains(it) } || (q.contains("file") && (q.contains("find") || q.contains("search") || q.contains("ढूंढ") || q.contains("खोज")))
+        val explicitPhone=listOf("phone file","phone files","phone storage","internal storage","all phone","my files","file manager","file explorer","downloads","download folder","फोन की फाइल","फोन में फाइल","फोन स्टोरेज","मोबाइल की फाइल","मोबाइल में फाइल","पूरे फोन","पूरे मोबाइल","डाउनलोड")
+        val asks=explicitPhone.any { q.contains(it) } ||
+            ((q.contains("phone") || q.contains("mobile") || q.contains("फोन") || q.contains("मोबाइल")) &&
+             listOf("file","files","document","documents","pdf","फाइल","डॉक्यूमेंट").any { q.contains(it) })
         if(!asks) return false
-        val query=q.replace(Regex("(?i)phone|my|files?|file explorer|find|search|please|ढूंढो|ढूंढ|खोजो|खोज|मेरी|मेरे|फोन|में|की")," ").trim()
+        val query=q.replace(Regex("(?i)phone|mobile|internal storage|all phone|my|files?|file manager|file explorer|find|search|please|in|from|the|फोन|मोबाइल|स्टोरेज|पूरे|में|की|मेरी|मेरे|ढूंढो|ढूंढ|खोजो|खोज")," ")
+            .replace(Regex("\\s+")," ").trim()
         if (!hasAllFilesAccess()) requestAllFilesAccess()
         else if (query.isBlank()) openPhoneFilesSearch()
         else runDocumentSearch(query, emptyList())
@@ -367,7 +370,17 @@ class MainActivity : Activity() {
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                 try {
                     val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-                    for(item in candidates.take(120)) {
+                    val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                    // Search every candidate's outside filename first, regardless of date/order.
+                    val filenameMatches=candidates.filter { item ->
+                        val name=norm(item.first)
+                        val hits=terms.count { name.contains(it) }
+                        hits>=needed
+                    }
+                    found.addAll(filenameMatches)
+                    // OCR is the slower fallback, used only when filenames did not identify a match.
+                    val scanItems=if(filenameMatches.isNotEmpty()) emptyList() else candidates.take(100)
+                    for(item in scanItems) {
                         var body=""
                         try {
                             val mime=contentResolver.getType(item.second).orEmpty()
@@ -391,9 +404,8 @@ class MainActivity : Activity() {
                                 body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
                             }
                         } catch (_:Exception) {}
-                        val haystack=(item.first+" "+body).lowercase(Locale.ROOT)
+                        val haystack=(norm(item.first)+" "+norm(body))
                         val hits=terms.count { haystack.contains(it) }
-                        val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
                         if(hits>=needed) found.add(item)
                     }
                 } finally { recognizer.close() }
