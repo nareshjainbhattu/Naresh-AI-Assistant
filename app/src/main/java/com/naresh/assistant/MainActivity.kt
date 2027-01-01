@@ -480,10 +480,10 @@ class MainActivity : Activity() {
                         } catch (_:Exception) {}
                     }
                 }
-                // OCR is expensive. Only inspect a small, bounded number of PDFs and
-                // at most the first two pages of each when filename/text search found nothing.
+                // Search the full text of multi-page PDFs (up to 30 pages per PDF).
+                // Keep the number of PDFs bounded so a large phone library does not run forever.
                 if(found.isEmpty()) {
-                    val pdfItems=candidates.filter { it.first.lowercase(Locale.ROOT).endsWith(".pdf") }.take(20)
+                    val pdfItems=candidates.filter { it.first.lowercase(Locale.ROOT).endsWith(".pdf") }.take(12)
                     if(pdfItems.isNotEmpty()) {
                         val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
                         try {
@@ -493,9 +493,9 @@ class MainActivity : Activity() {
                                     var body=""
                                     contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                         android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                            for(pageIndex in 0 until minOf(renderer.pageCount,2)) {
+                                            for(pageIndex in 0 until minOf(renderer.pageCount,30)) {
                                                 renderer.openPage(pageIndex).use { page ->
-                                                    val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1200),page.height.coerceAtMost(1600),android.graphics.Bitmap.Config.ARGB_8888)
+                                                    val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1400),page.height.coerceAtMost(1800),android.graphics.Bitmap.Config.ARGB_8888)
                                                     try { page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0); body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " " } finally { bitmap.recycle() }
                                                 }
                                             }
