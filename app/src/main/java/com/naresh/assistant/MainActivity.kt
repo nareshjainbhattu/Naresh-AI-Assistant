@@ -907,7 +907,9 @@ class MainActivity : Activity() {
         return 1.0-prev[bb.length].toDouble()/maxOf(aa.length,bb.length,1)
     }
 
-    private fun launch(app: AppEntry) { val intent = packageManager.getLaunchIntentForPackage(app.packageName); if (intent != null) try { startActivity(intent) } catch (_: Exception) { status.text = "Could not open ${app.label}." } }\n\n    private fun listen() {
+    private fun launch(app: AppEntry) { val intent = packageManager.getLaunchIntentForPackage(app.packageName); if (intent != null) try { startActivity(intent) } catch (_: Exception) { status.text = "Could not open ${app.label}." } }
+
+    private fun listen() {
         if(!SpeechRecognizer.isRecognitionAvailable(this)){ status.text="Speech recognition is unavailable on this phone."; return }
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41);return}
         if (speech == null) speech=SpeechRecognizer.createSpeechRecognizer(this)
