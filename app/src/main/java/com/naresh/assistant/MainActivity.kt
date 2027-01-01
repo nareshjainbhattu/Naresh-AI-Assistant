@@ -538,31 +538,29 @@ class MainActivity : Activity() {
     private fun collectAllSharedStorageFiles(out:MutableList<Pair<String,Uri>>) {
         if (!hasAllFilesAccess()) throw SecurityException("Allow access to manage all files in Android Settings first.")
         val collection=android.provider.MediaStore.Files.getContentUri("external")
-        val projection=arrayOf(android.provider.MediaStore.Files.FileColumns._ID,
-            android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME,
-            android.provider.MediaStore.Files.FileColumns.MIME_TYPE)
-        val selection="(${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MIME_TYPE} IN (?,?,?,?))"
-        val args=arrayOf(
-            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_NONE.toString(),
-            "application/pdf","application/msword",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        contentResolver.query(collection,projection,selection,args,
+        val projection=arrayOf(
+            android.provider.MediaStore.Files.FileColumns._ID,
+            android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME
+        )
+        // Do not filter by MEDIA_TYPE or MIME_TYPE here: Android vendors classify PDFs,
+        // downloads and documents differently, which caused valid files to be skipped.
+        contentResolver.query(collection,projection,null,null,
             android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED+" DESC")?.use { cur ->
             val idCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns._ID)
             val nameCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME)
-            while(cur.moveToNext() && out.size<5000) {
+            while(cur.moveToNext() && out.size<20000) {
                 val id=cur.getLong(idCol)
                 val name=cur.getString(nameCol) ?: continue
                 val lower=name.lowercase(Locale.ROOT)
                 if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                     lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
-                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") || lower.endsWith(".txt")) {
+                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") ||
+                    lower.endsWith(".xlsx") || lower.endsWith(".ppt") || lower.endsWith(".pptx") ||
+                    lower.endsWith(".txt") || lower.endsWith(".rtf") || lower.endsWith(".csv")) {
                     out.add(name to android.content.ContentUris.withAppendedId(collection,id))
                 }
             }
-        }
+        } ?: throw IllegalStateException("Android did not return phone storage files. Check All files access permission.")
     }
 
     private fun collectSearchableFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
