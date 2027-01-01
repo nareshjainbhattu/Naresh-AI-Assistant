@@ -77,8 +77,7 @@ class MainActivity : Activity() {
         voicePanel.addView(speakHint)
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
-        val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
-        val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { openPhoneFilesSearch() } }
+                val phoneFiles=Button(this).apply { text="Search All Phone Storage"; setOnClickListener { openPhoneFilesSearch() } }
         val allFilesAccess=Button(this).apply {
             text="Grant All Internal Storage Access"
             setOnClickListener { requestAllFilesAccess() }
@@ -92,7 +91,6 @@ class MainActivity : Activity() {
         layout.addView(input,LinearLayout.LayoutParams(-1,-2))
         layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
         layout.addView(row,LinearLayout.LayoutParams(-1,-2))
-        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
         layout.addView(phoneFiles,LinearLayout.LayoutParams(-1,-2))
         layout.addView(allFilesAccess,LinearLayout.LayoutParams(-1,-2))
         layout.addView(status)
@@ -195,7 +193,6 @@ class MainActivity : Activity() {
     private fun handle(command:String) {
         if (handlePhoneFileRequest(command)) return
         if (handleWhatsAppChatRequest(command)) return
-        if (handleWhatsAppRequest(command)) return
         if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
         if (handleUniversalAppRequest(command)) return
@@ -216,11 +213,13 @@ class MainActivity : Activity() {
     private fun handlePhoneFileRequest(command:String):Boolean {
         val q=norm(command)
         val explicitPhone=listOf("phone file","phone files","phone storage","internal storage","all phone","my files","file manager","file explorer","downloads","download folder","फोन की फाइल","फोन में फाइल","फोन स्टोरेज","मोबाइल की फाइल","मोबाइल में फाइल","पूरे फोन","पूरे मोबाइल","डाउनलोड")
-        val asks=explicitPhone.any { q.contains(it) } ||
+        val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
+        val fileIntent = listOf("file","files","document","documents","pdf","photo","image","फाइल","डॉक्यूमेंट","पीडीएफ","फोटो").any { q.contains(it) }
+        val asks=explicitPhone.any { q.contains(it) } || (mentionsWhatsApp && fileIntent) ||
             ((q.contains("phone") || q.contains("mobile") || q.contains("फोन") || q.contains("मोबाइल")) &&
              listOf("file","files","document","documents","pdf","फाइल","डॉक्यूमेंट").any { q.contains(it) })
         if(!asks) return false
-        val query=q.replace(Regex("(?i)phone|mobile|internal storage|all phone|my|files?|file manager|file explorer|find|search|please|in|from|the|फोन|मोबाइल|स्टोरेज|पूरे|में|की|मेरी|मेरे|ढूंढो|ढूंढ|खोजो|खोज")," ")
+        val query=q.replace(Regex("(?i)phone|mobile|internal storage|all phone|my|files?|file manager|file explorer|find|search|please|in|from|the|whatsapp|whats app|व्हाट्सएप|फोन|मोबाइल|स्टोरेज|पूरे|में|की|मेरी|मेरे|ढूंढो|ढूंढ|खोजो|खोज")," ")
             .replace(Regex("\\s+")," ").trim()
         if (!hasAllFilesAccess()) requestAllFilesAccess()
         else if (query.isBlank()) openPhoneFilesSearch()
