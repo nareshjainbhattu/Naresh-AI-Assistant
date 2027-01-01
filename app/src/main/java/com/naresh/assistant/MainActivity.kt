@@ -460,12 +460,12 @@ class MainActivity : Activity() {
                 fun tokenMatch(term:String,haystack:String):Boolean {
                     val words=norm(haystack).split(" ").filter { it.isNotBlank() }
                     return words.any { word ->
-                        word.contains(term) || term.contains(word) ||
-                        (minOf(word.length,term.length)>=4 && similarity(word,term)>=0.72)
+                        word==term || (minOf(word.length,term.length)>=5 && similarity(word,term)>=0.84)
                     }
                 }
                 fun matchCount(haystack:String):Int = terms.count { tokenMatch(it,haystack) }
-                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                // Require every meaningful search word. Partial substrings caused unrelated files to match.
+                val needed=terms.size.coerceAtLeast(1)
                 val filenameMatches=candidates.filter { item -> matchCount(item.first)>=needed }
                 found.addAll(filenameMatches)
                 // OCR scans document contents too, so invoice issuer names can match even if not in filename.
@@ -476,7 +476,7 @@ class MainActivity : Activity() {
                         item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") || it.endsWith(".jpg") ||
                             it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") ||
                             it.endsWith(".heic") || it.endsWith(".txt") }
-                    }.take(120)
+                    }.take(500)
                     for(item in scanItems) {
                         var body=""
                         try {
