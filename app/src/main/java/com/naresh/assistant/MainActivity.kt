@@ -458,10 +458,8 @@ class MainActivity : Activity() {
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
                 val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
                 fun tokenMatch(term:String,haystack:String):Boolean {
-                    val words=norm(haystack).split(" ").filter { it.isNotBlank() }
-                    return words.any { word ->
-                        word==term || (minOf(word.length,term.length)>=5 && similarity(word,term)>=0.84)
-                    }
+                    // Exact whole-word matching prevents a short query from matching many unrelated files.
+                    return norm(haystack).split(" ").any { word -> word==term }
                 }
                 // For multi-word company/person names, require the words together as a phrase.
                 // Independent word hits across a long statement can otherwise open an unrelated file.
@@ -491,11 +489,19 @@ class MainActivity : Activity() {
                             } else if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                        for(pageIndex in 0 until minOf(renderer.pageCount,3)) {
+                                        // Rasterize PDF pages at a consistent readable resolution before ML Kit OCR.
+                                        // Some Android PDF viewers return pages larger than the bitmap cap;
+                                        // render with an explicit destination rectangle and scale matrix.
+                                        for(pageIndex in 0 until minOf(renderer.pageCount,5)) {
                                             renderer.openPage(pageIndex).use { page ->
-                                                val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
-                                                page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                val scale=minOf(1800f/page.width.toFloat(),2400f/page.height.toFloat(),2f)
+                                                val bitmapWidth=(page.width*scale).toInt().coerceAtLeast(1)
+                                                val bitmapHeight=(page.height*scale).toInt().coerceAtLeast(1)
+                                                val bitmap=android.graphics.Bitmap.createBitmap(bitmapWidth,bitmapHeight,android.graphics.Bitmap.Config.ARGB_8888)
                                                 try {
+                                                    val matrix=android.graphics.Matrix().apply { setScale(scale,scale) }
+                                                    val destination=android.graphics.Rect(0,0,bitmapWidth,bitmapHeight)
+                                                    page.render(bitmap,destination,matrix,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                                     val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
                                                     body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
                                                 } finally { bitmap.recycle() }
