@@ -478,7 +478,7 @@ class MainActivity : Activity() {
                     val scanItems=candidates.filter { item ->
                         item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") || it.endsWith(".jpg") ||
                             it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") ||
-                            it.endsWith(".heic") || it.endsWith(".txt") }
+                            it.endsWith(".heic") || it.endsWith(".txt") || it.endsWith(".docx") || it.endsWith(".xlsx") || it.endsWith(".pptx") }
                     }.take(500)
                     for(item in scanItems) {
                         var body=""
@@ -492,7 +492,7 @@ class MainActivity : Activity() {
                                         // Rasterize PDF pages at a consistent readable resolution before ML Kit OCR.
                                         // Some Android PDF viewers return pages larger than the bitmap cap;
                                         // render with an explicit destination rectangle and scale matrix.
-                                        for(pageIndex in 0 until minOf(renderer.pageCount,5)) {
+                                        for(pageIndex in 0 until renderer.pageCount) {
                                             renderer.openPage(pageIndex).use { page ->
                                                 val scale=minOf(1800f/page.width.toFloat(),2400f/page.height.toFloat(),2f)
                                                 val bitmapWidth=(page.width*scale).toInt().coerceAtLeast(1)
@@ -512,6 +512,9 @@ class MainActivity : Activity() {
                             } else if(mime.startsWith("image/") || item.first.matches(Regex("(?i).*\\.(jpg|jpeg|png|webp|heic)$"))) {
                                 val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
                                 body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
+                            } else {
+                                val ext=item.first.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                                if(ext in setOf("docx","xlsx","pptx")) body=readOfficeText(item.second,ext)
                             }
                         } catch (_:Exception) {}
                         if(isStrongMatch(body) && found.none { it.second==item.second }) found.add(item)
@@ -539,6 +542,33 @@ class MainActivity : Activity() {
                 }.setNegativeButton("Close",null).show()
             }
         }.start()
+    }
+
+    private fun readOfficeText(uri:Uri, extension:String):String {
+        val wanted=if(extension=="docx") setOf("word/document.xml","word/header1.xml","word/footer1.xml")
+            else if(extension=="xlsx") setOf("xl/sharedStrings.xml","xl/workbook.xml") + (1..100).map { "xl/worksheets/sheet$it.xml" }
+            else if(extension=="pptx") (1..200).map { "ppt/slides/slide$it.xml" }.toSet()
+            else emptySet()
+        val out=StringBuilder()
+        contentResolver.openInputStream(uri)?.use { input ->
+            java.util.zip.ZipInputStream(input).use { zip ->
+                var entry=zip.nextEntry
+                while(entry!=null) {
+                    if(entry.name in wanted) {
+                        val bytes=zip.readBytes()
+                        val xml=String(bytes,Charsets.UTF_8)
+                        val text=xml.replace(Regex("<[^>]+>")," ")
+                            .replace("&amp;","&").replace("&lt;","<").replace("&gt;",">")
+                            .replace("&quot;","\"").replace("&apos;","'")
+                            .replace(Regex("\\s+")," ")
+                        out.append(text).append(' ')
+                    }
+                    zip.closeEntry()
+                    entry=zip.nextEntry
+                }
+            }
+        }
+        return out.toString()
     }
 
     private fun collectAllSharedStorageFiles(out:MutableList<Pair<String,Uri>>) {
