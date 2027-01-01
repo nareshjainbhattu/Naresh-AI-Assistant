@@ -250,26 +250,30 @@ class MainActivity : Activity() {
 
     private fun handleWhatsAppRequest(command: String): Boolean {
         val q = norm(command)
-        // Treat spoken document requests as file searches, not app-launch requests.
-        // Keep this generic: identity, tax, banking, education and business documents.
+        // Natural spoken references to previously sent or received WhatsApp documents.
         val documentWords = listOf(
             "file","files","photo","image","pdf","document","documents","media",
             "gst","invoice","certificate","statement","bill","receipt","report",
+            "deed","hof","agreement","contract","property","registry","sent","received",
             "aadhaar","aadhar","adhar","आधार","आधार कार्ड","pan","पैन","passport","पासपोर्ट",
             "driving licence","driving license","license","licence","voter id","voter",
             "cheque","check","bank","insurance","policy","marksheet","degree","resume",
-            "फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल","रसीद","पासबुक"
+            "फोटो","पीडीएफ","फाइल","डॉक्यूमेंट","सर्टिफिकेट","बिल","रसीद","पासबुक",
+            "डीड","एग्रीमेंट","भेजा","भेजी","भेजे","भेजा था","भेजी थी","मिला","मिली"
         )
+        val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
         val hasDocumentIntent = documentWords.any { q.contains(it) } ||
-            Regex("(?i)\\b(open|find|search|show|get|send|share)\\b.*\\b(my|the|this)\\b").containsMatchIn(q) ||
-            listOf("खोल","ढूंढ","ढूँढ","दिखा","निकाल","भेज").any { q.contains(it) }
-        if (!hasDocumentIntent) return false
+            Regex("(?i)\\b(open|find|search|show|get|send|share|need|want)\\b.*\\b(my|the|this|that)\\b").containsMatchIn(q) ||
+            listOf("खोल","ढूंढ","ढूँढ","दिखा","निकाल","भेज","चाहिए","मुझे वो","मुझे वह").any { q.contains(it) }
+        if (!hasDocumentIntent && !mentionsWhatsApp) return false
+        // A plain request to launch WhatsApp should still open the app.
+        if (mentionsWhatsApp && !hasDocumentIntent) return false
         val prefs=getSharedPreferences("naresh_assistant",MODE_PRIVATE)
         val roots=listOfNotNull(
             prefs.getString("whatsapp_tree",null)?.let { Uri.parse(it) },
             prefs.getString("whatsapp_business_tree",null)?.let { Uri.parse(it) }
         )
-        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|opened|get|give|bring|send|share|my|me|the|a|an|this|that|pdf|file|files|document|documents|gst|certificate|certificates|invoice|bill|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|mera|meri|mere|ka|ki|ke|hai|do|de|dena|kar|karo)\\b")," ")
+        val query=q.replace(Regex("(?i)\\b(whatsapp|whats app|please|find|search|show|open|opened|get|give|bring|send|share|need|want|my|me|the|a|an|this|that|pdf|file|files|document|documents|gst|certificate|certificates|invoice|bill|deed|agreement|chahiye|chaiye|dikhao|dhoondo|khol|kholna|mujhe|maine|mera|meri|mere|mujhko|wo|woh|kisi|ko|bheja|bheji|bheje|tha|thi|the|hai|ho|do|de|dena|kar|karo|i|had|sent|someone|somebody|to|it)\\b")," ")
             .replace(Regex("\\s+")," ").trim()
         if(roots.isEmpty()) { status.text="Select WhatsApp Media folders first."; showWhatsAppSources() }
         else if(query.isBlank()) searchWhatsAppFiles() else runDocumentSearch(query,roots)
