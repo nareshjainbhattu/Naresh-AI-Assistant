@@ -451,12 +451,27 @@ class MainActivity : Activity() {
             try {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
-                val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
-                // First pass is filename-only and does not initialize OCR at all.
+                val normalizedQuery=norm(query).lowercase(Locale.ROOT)
+                val rawTokens=normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+                // Keep spoken initials: "D W D D" must not become an empty query.
+                val letterTokens=rawTokens.filter { it.length==1 && it[0].isLetterOrDigit() }
+                val acronym=letterTokens.joinToString("")
+                val compactQuery=normalizedQuery.filter { it.isLetterOrDigit() }
+                val collapsedAcronym=acronym.replace(Regex("(.)\\\\1+"), "$1")
+                val terms=(rawTokens.filter { it.length>1 } + listOfNotNull(
+                    compactQuery.takeIf { it.length>=2 },
+                    acronym.takeIf { it.length>=2 },
+                    collapsedAcronym.takeIf { it.length>=2 }
+                )).distinct()
+                val needed=if(rawTokens.size<=1 || letterTokens.isNotEmpty()) 1 else minOf(terms.size,2)
+                // First pass is filename-only; compare normal words and compact spoken initials.
                 val filenameMatches=candidates.filter { item ->
-                    val name=norm(item.first)
-                    terms.count { name.contains(it) }>=needed
+                    val name=norm(item.first).lowercase(Locale.ROOT)
+                    val compactName=name.filter { it.isLetterOrDigit() }
+                    val normalHits=terms.count { term -> term.length>1 && (name.contains(term) || compactName.contains(term)) }
+                    val acronymHit=listOfNotNull(compactQuery.takeIf { it.length>=2 },collapsedAcronym.takeIf { it.length>=2 })
+                        .any { code -> compactName.contains(code) || code.contains(compactName) && compactName.length>=2 }
+                    normalHits>=needed || acronymHit
                 }
                 found.addAll(filenameMatches)
                 // OCR is initialized only when no filename matches; keep fallback bounded for speed.
