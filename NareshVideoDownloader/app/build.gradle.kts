@@ -21,5 +21,5 @@ android {
     }
 }
 dependencies {
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("dev.ffmpegkit-maintained:yt-dlp-android:2.0.2")
 }
