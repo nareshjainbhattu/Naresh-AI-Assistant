@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private val waFiles = mutableListOf<Pair<String, Uri>>()
     private var pendingSaveUri: Uri? = null
     private var pendingPhoneFileQuery: String? = null
+    private var pendingWhatsAppChatName: String? = null
+    private var pendingWhatsAppPackage: String = "com.whatsapp"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -170,6 +172,7 @@ class MainActivity : Activity() {
 
     private fun handle(command:String) {
         if (handlePhoneFileRequest(command)) return
+        if (handleWhatsAppChatRequest(command)) return
         if (handleWhatsAppRequest(command)) return
         if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
@@ -246,6 +249,85 @@ class MainActivity : Activity() {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         status.text="Choose a phone folder to search. You can select Downloads or Documents."
         startActivityForResult(intent,74)
+    }
+
+    // Open a direct WhatsApp chat by resolving the person's saved contact number.
+    private fun handleWhatsAppChatRequest(command: String): Boolean {
+        val q = norm(command)
+        val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
+        val chatIntent = listOf("chat","chat box","conversation","message","मैसेज","चैट","चैट बॉक्स","बात").any { q.contains(it) } &&
+            listOf("open","खोल","ओपन","khol","kholo","open karo","खोलो").any { q.contains(it) }
+        if (!mentionsWhatsApp || !chatIntent) return false
+
+        var name = q
+        listOf("whatsapp business","whats app business","व्हाट्सएप बिजनेस","whatsapp","whats app","व्हाट्सएप",
+            "chat box","chat","conversation","message","मैसेज","चैट बॉक्स","चैट","बात",
+            "please","open","opened","karo","kar do","kholo","khol do","khol","mein","me","par","ka","ki","ke",
+            "को","का","की","के","में","पर","खोलो","खोल","ओपन","करो","कर दो","करना","जरा","मुझे","की")
+            .sortedByDescending { it.length }.forEach { word ->
+                name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
+            }
+        name = norm(name)
+        if (name.isBlank()) { status.text = "किस व्यक्ति की WhatsApp chat खोलनी है?"; return true }
+        val business = q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
+        val targetPackage = if (business) "com.whatsapp.w4b" else "com.whatsapp"
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingWhatsAppChatName = name
+            pendingWhatsAppPackage = targetPackage
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 45)
+            status.text = "Allow Contacts access to find $name and open the WhatsApp chat."
+        } else openWhatsAppChatForContact(name, targetPackage)
+        return true
+    }
+
+    private fun openWhatsAppChatForContact(name: String, targetPackage: String) {
+        val matches = mutableListOf<Pair<String,String>>()
+        try {
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                val ni=cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pi=cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while(cursor.moveToNext()) {
+                    val n=cursor.getString(ni) ?: continue
+                    val p=cursor.getString(pi) ?: continue
+                    val wanted=norm(latinize(name))
+                    val actual=norm(latinize(n))
+                    val wantedTokens=wanted.split(" ").filter { it.length>1 }
+                    val actualTokens=actual.split(" ").filter { it.length>1 }
+                    val hits=wantedTokens.count { w -> actualTokens.any { a -> a==w || a.startsWith(w) || w.startsWith(a) } }
+                    if (wanted==actual || (wantedTokens.isNotEmpty() && hits==wantedTokens.size) ||
+                        (wanted.length>=5 && similarity(wanted,actual)>=0.82)) {
+                        if(matches.none { it.second==p }) matches.add(n to p)
+                    }
+                }
+            }
+        } catch(e:Exception) {
+            status.text="Could not read contacts: ${e.localizedMessage}"
+            return
+        }
+        val ranked=matches.sortedByDescending { similarity(latinize(name),latinize(it.first)) }.take(8)
+        if(ranked.isEmpty()) { status.text="Contact '$name' not found. Save the person in your phone contacts first."; return }
+        if(ranked.size>1) {
+            val labels=ranked.map { "${it.first} — ${it.second}" }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("Choose WhatsApp contact")
+                .setItems(labels) { _,which -> launchWhatsAppChat(ranked[which].second,targetPackage) }
+                .setNegativeButton("Cancel",null).show()
+        } else launchWhatsAppChat(ranked[0].second,targetPackage)
+    }
+
+    private fun launchWhatsAppChat(phone: String, targetPackage: String) {
+        var digits=phone.filter { it.isDigit() }
+        if(digits.length==10) digits="91$digits"
+        val uri=Uri.parse("https://wa.me/$digits")
+        try {
+            val intent=Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if(packageManager.getLaunchIntentForPackage(targetPackage)!=null) intent.setPackage(targetPackage)
+            startActivity(intent)
+            status.text="Opening WhatsApp chat for $phone…"
+        } catch(e:Exception) {
+            status.text="Could not open WhatsApp chat. Check that WhatsApp is installed and the contact has a valid number."
+        }
     }
 
     private fun handleWhatsAppRequest(command: String): Boolean {
@@ -664,6 +746,13 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 45) {
+            val name=pendingWhatsAppChatName
+            val target=pendingWhatsAppPackage
+            pendingWhatsAppChatName=null
+            if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED && name!=null) openWhatsAppChatForContact(name,target)
+            else status.text="Contacts permission is needed to find the WhatsApp contact."
+        }
         if (requestCode == 42) {
             val name = pendingCallName
             val sim = pendingSimSlot
