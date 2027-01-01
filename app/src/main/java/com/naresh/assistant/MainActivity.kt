@@ -99,19 +99,6 @@ class MainActivity : Activity() {
 
     }
 
-    private fun loadApps() {
-        val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved=packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-        apps.clear()
-        resolved.mapNotNull { ri ->
-            val label=ri.loadLabel(packageManager)?.toString()?.trim()
-            val pkg=ri.activityInfo?.packageName
-            if(label.isNullOrBlank() || pkg.isNullOrBlank() || pkg==packageName) null else AppEntry(label,pkg)
-        }.distinctBy { it.packageName }.sortedBy { it.label.lowercase(Locale.ROOT) }.let { apps.addAll(it) }
-        status.text="${apps.size} apps found. Say a name or choose from the list."
-        showApps("")
-    }
-
     private fun norm(s:String): String = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFKC)
         .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").replace(Regex("\\s+"), " ").trim()
 
@@ -141,35 +128,6 @@ class MainActivity : Activity() {
     }
 
     private fun forms(s: String): Set<String> = setOf(norm(s), latinize(norm(s))).filter { it.isNotBlank() }.toSet()
-
-    private fun showApps(q:String) {
-        val queryForms=forms(q)
-        visibleApps=if(q.isBlank()) apps else apps.filter { app ->
-            val appForms=forms(app.label) + forms(app.packageName.substringAfterLast('.'))
-            queryForms.any { query -> appForms.any { candidate -> candidate.contains(query) || query.contains(candidate) } }
-        }
-        list.adapter=object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, visibleApps.map { it.label }) {
-            override fun getView(position:Int, convertView:android.view.View?, parent:android.view.ViewGroup):android.view.View {
-                val row=super.getView(position,convertView,parent)
-                (row as? TextView)?.apply {
-                    setTextColor(0xFFF1F5F9.toInt())
-                    textSize=16f
-                    setPadding(24,22,18,22)
-                    setBackgroundColor(0xFF142238.toInt())
-                }
-                return row
-            }
-        }
-    }
-
-    private fun commandName(command: String): String {
-        var q = " $command "
-        val fillers = listOf("खोल दो","खोलो","खोलना","खोल","ओपन करो","ओपन","चालू करो","चालू","चलाओ","लॉन्च करो","open","please","launch","start","run","app","application","कर दो","करना","प्लीज","कृपया","मुझे")
-        fillers.sortedByDescending { it.length }.forEach { word ->
-            q = q.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
-        }
-        return norm(q)
-    }
 
     private fun openVideoDownloader(prefill:String = "") {
         val box=EditText(this).apply {
@@ -945,13 +903,6 @@ class MainActivity : Activity() {
         var prev=IntArray(bb.length+1){it}
         for(i in aa.indices){ val cur=IntArray(bb.length+1); cur[0]=i+1; for(j in bb.indices){ val cost=if(aa[i]==bb[j])0 else 1; cur[j+1]=minOf(cur[j]+1,prev[j+1]+1,prev[j]+cost) }; prev=cur }
         return 1.0-prev[bb.length].toDouble()/maxOf(aa.length,bb.length,1)
-    }
-
-    private fun launch(app:AppEntry) {
-        val intent=packageManager.getLaunchIntentForPackage(app.packageName)
-        if(intent!=null) try { startActivity(intent); status.text="Opening ${app.label}…" }
-        catch(e:Exception){ status.text="Could not open ${app.label}: ${e.localizedMessage}" }
-        else status.text="No launch activity available for ${app.label}."
     }
 
     private fun listen() {
