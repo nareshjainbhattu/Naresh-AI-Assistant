@@ -466,38 +466,46 @@ class MainActivity : Activity() {
                 }
                 val seen=HashSet<String>()
                 for(item in candidates) { if(matchesText(item.first)) { found.add(item); seen.add(item.second.toString()) } }
-                val textItems=candidates.filter { item ->
-                    val lower=item.first.lowercase(Locale.ROOT)
-                    lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".rtf") || lower.endsWith(".md")
+                // If the requested term is already present in a filename, return those
+                // results immediately instead of OCR-scanning every PDF in storage.
+                if(found.isEmpty()) {
+                    val textItems=candidates.filter { item ->
+                        val lower=item.first.lowercase(Locale.ROOT)
+                        lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".rtf") || lower.endsWith(".md")
+                    }.take(150)
+                    for(item in textItems) {
+                        try {
+                            val body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(300000) }.orEmpty()
+                            if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
+                        } catch (_:Exception) {}
+                    }
                 }
-                for(item in textItems) {
-                    try {
-                        val body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(1000000) }.orEmpty()
-                        if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
-                    } catch (_:Exception) {}
-                }
-                val pdfItems=candidates.filter { it.first.lowercase(Locale.ROOT).endsWith(".pdf") }
-                if(pdfItems.isNotEmpty()) {
-                    val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-                    try {
-                        for(item in pdfItems) {
-                            if(seen.contains(item.second.toString())) continue
-                            try {
-                                var body=""
-                                contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
-                                    android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                        for(pageIndex in 0 until minOf(renderer.pageCount,3)) {
-                                            renderer.openPage(pageIndex).use { page ->
-                                                val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1600),page.height.coerceAtMost(2200),android.graphics.Bitmap.Config.ARGB_8888)
-                                                try { page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0); body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " " } finally { bitmap.recycle() }
+                // OCR is expensive. Only inspect a small, bounded number of PDFs and
+                // at most the first two pages of each when filename/text search found nothing.
+                if(found.isEmpty()) {
+                    val pdfItems=candidates.filter { it.first.lowercase(Locale.ROOT).endsWith(".pdf") }.take(20)
+                    if(pdfItems.isNotEmpty()) {
+                        val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                        try {
+                            for(item in pdfItems) {
+                                if(seen.contains(item.second.toString())) continue
+                                try {
+                                    var body=""
+                                    contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
+                                        android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                                            for(pageIndex in 0 until minOf(renderer.pageCount,2)) {
+                                                renderer.openPage(pageIndex).use { page ->
+                                                    val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1200),page.height.coerceAtMost(1600),android.graphics.Bitmap.Config.ARGB_8888)
+                                                    try { page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0); body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " " } finally { bitmap.recycle() }
+                                                }
                                             }
                                         }
                                     }
-                                }
-                                if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
-                            } catch (_:Exception) {}
-                        }
-                    } finally { recognizer.close() }
+                                    if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
+                                } catch (_:Exception) {}
+                            }
+                        } finally { recognizer.close() }
+                    }
                 }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
