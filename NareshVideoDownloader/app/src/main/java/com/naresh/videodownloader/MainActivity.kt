@@ -174,7 +174,7 @@ class MainActivity : Activity() {
                 val outputs = dir.listFiles()?.filter { it.isFile && it.length() > 0 && it.absolutePath !in before } ?: emptyList()
                 var saved = 0
                 outputs.forEach { file -> if (copyToDownloads(file)) saved++ }
-                runOnUiThread { status.text = if (response.isSuccess() && saved > 0) "Success: $saved file(s) saved in Downloads/Naresh Downloader." else "Download did not produce a saved file. ${response.errorOutput().take(700)}" }
+                runOnUiThread { status.text = if (response.isSuccess() && saved > 0) "Success: $saved file(s) saved in Downloads/Naresh Downloader." else "Download did not produce a saved file. ${response.getErrorOutput().take(700)}" }
             } catch (e: Exception) { runOnUiThread { status.text = "Download failed: ${e.message ?: "unsupported or restricted post"}" } }
         }.start()
     }
