@@ -176,7 +176,7 @@ class MainActivity : Activity() {
                     val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(5_000_000) }
                     val metaTags = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html).map { it.value }.toList()
                     for (tag in metaTags) {
-                        val key = Regex("(?:property|name)\\s*=\\s*[\"']([^\\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.lowercase(Locale.ROOT) ?: continue
+                        val key = Regex("""(?:property|name)\\s*=\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.lowercase(Locale.ROOT) ?: continue
                         if (key !in listOf("og:video","og:video:url","og:video:secure_url","og:image","og:image:url","twitter:player:stream","twitter:image")) continue
                         val value = Regex("content\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1) ?: continue
                         val candidate = Uri.parse(value.replace("&amp;","&"))
