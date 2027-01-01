@@ -17,7 +17,6 @@ import android.widget.*
 import java.text.Normalizer
 import java.util.Locale
 
-// Combined v3.9 fixes build marker.
 class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var status: TextView
@@ -35,9 +34,6 @@ class MainActivity : Activity() {
     private var pendingPhoneFileQuery: String? = null
     private var pendingWhatsAppChatName: String? = null
     private var pendingWhatsAppPackage: String = "com.whatsapp"
-    private var lastDocumentResults: List<Pair<String, Uri>> = emptyList()
-    private var restoreDocumentResultsOnResume = false
-    private var documentResultsDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,14 +41,6 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.rgb(11,18,32)
         buildUi()
         loadApps()
-        if (savedInstanceState != null) {
-            val names = savedInstanceState.getStringArrayList("doc_result_names").orEmpty()
-            val uris = savedInstanceState.getStringArrayList("doc_result_uris").orEmpty()
-            lastDocumentResults = names.zip(uris).mapNotNull { (name, uri) ->
-                try { name to Uri.parse(uri) } catch (_: Exception) { null }
-            }
-            restoreDocumentResultsOnResume = savedInstanceState.getBoolean("doc_restore_on_resume", false)
-        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
     }
@@ -78,7 +66,8 @@ class MainActivity : Activity() {
         voicePanel.addView(speakHint)
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val go=Button(this).apply { text="Run command"; setOnClickListener { handle(input.text.toString()) } }
-                val phoneFiles=Button(this).apply { text="Search All Phone Storage"; setOnClickListener { openPhoneFilesSearch() } }
+        val wa=Button(this).apply { text="WhatsApp Files"; setOnClickListener { showWhatsAppSources() } }
+        val phoneFiles=Button(this).apply { text="Phone Files"; setOnClickListener { openPhoneFilesSearch() } }
         val allFilesAccess=Button(this).apply {
             text="Grant All Internal Storage Access"
             setOnClickListener { requestAllFilesAccess() }
@@ -92,6 +81,7 @@ class MainActivity : Activity() {
         layout.addView(input,LinearLayout.LayoutParams(-1,-2))
         layout.addView(voicePanel,LinearLayout.LayoutParams(-1,-2))
         layout.addView(row,LinearLayout.LayoutParams(-1,-2))
+        layout.addView(wa,LinearLayout.LayoutParams(-1,-2))
         layout.addView(phoneFiles,LinearLayout.LayoutParams(-1,-2))
         layout.addView(allFilesAccess,LinearLayout.LayoutParams(-1,-2))
         layout.addView(status)
@@ -106,17 +96,6 @@ class MainActivity : Activity() {
             loadApps()
             if (hasAllFilesAccess()) status.text = "All files access enabled. Phone storage permission is ready."
         }
-        if (restoreDocumentResultsOnResume && lastDocumentResults.isNotEmpty()) {
-            restoreDocumentResultsOnResume = false
-            showDocumentResults()
-        }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putStringArrayList("doc_result_names", ArrayList(lastDocumentResults.map { it.first }))
-        outState.putStringArrayList("doc_result_uris", ArrayList(lastDocumentResults.map { it.second.toString() }))
-        outState.putBoolean("doc_restore_on_resume", restoreDocumentResultsOnResume)
     }
 
     private fun loadApps() {
@@ -194,6 +173,7 @@ class MainActivity : Activity() {
     private fun handle(command:String) {
         if (handlePhoneFileRequest(command)) return
         if (handleWhatsAppChatRequest(command)) return
+        if (handleWhatsAppRequest(command)) return
         if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
         if (handleUniversalAppRequest(command)) return
@@ -214,13 +194,11 @@ class MainActivity : Activity() {
     private fun handlePhoneFileRequest(command:String):Boolean {
         val q=norm(command)
         val explicitPhone=listOf("phone file","phone files","phone storage","internal storage","all phone","my files","file manager","file explorer","downloads","download folder","फोन की फाइल","फोन में फाइल","फोन स्टोरेज","मोबाइल की फाइल","मोबाइल में फाइल","पूरे फोन","पूरे मोबाइल","डाउनलोड")
-        val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
-        val fileIntent = listOf("file","files","document","documents","pdf","photo","image","फाइल","डॉक्यूमेंट","पीडीएफ","फोटो").any { q.contains(it) }
-        val asks=explicitPhone.any { q.contains(it) } || (mentionsWhatsApp && fileIntent) ||
+        val asks=explicitPhone.any { q.contains(it) } ||
             ((q.contains("phone") || q.contains("mobile") || q.contains("फोन") || q.contains("मोबाइल")) &&
              listOf("file","files","document","documents","pdf","फाइल","डॉक्यूमेंट").any { q.contains(it) })
         if(!asks) return false
-        val query=q.replace(Regex("(?i)phone|mobile|internal storage|all phone|my|files?|file manager|file explorer|find|search|please|in|from|the|whatsapp|whats app|व्हाट्सएप|फोन|मोबाइल|स्टोरेज|पूरे|में|की|मेरी|मेरे|ढूंढो|ढूंढ|खोजो|खोज")," ")
+        val query=q.replace(Regex("(?i)phone|mobile|internal storage|all phone|my|files?|file manager|file explorer|find|search|please|in|from|the|फोन|मोबाइल|स्टोरेज|पूरे|में|की|मेरी|मेरे|ढूंढो|ढूंढ|खोजो|खोज")," ")
             .replace(Regex("\\s+")," ").trim()
         if (!hasAllFilesAccess()) requestAllFilesAccess()
         else if (query.isBlank()) openPhoneFilesSearch()
@@ -231,7 +209,7 @@ class MainActivity : Activity() {
     private fun openPhoneFilesSearch() {
         if (!hasAllFilesAccess()) { requestAllFilesAccess(); return }
         val box=EditText(this).apply { hint="Enter file name or words inside the file"; setSingleLine(false); minLines=2 }
-        AlertDialog.Builder(this).setTitle("Search Entire Phone Storage")
+        AlertDialog.Builder(this).setTitle("Search all phone storage")
             .setMessage("Search shared internal storage for PDFs, photos and common documents.")
             .setView(box)
             .setPositiveButton("Search") { _,_ -> runDocumentSearch(box.text.toString().trim(), emptyList()) }
@@ -277,39 +255,22 @@ class MainActivity : Activity() {
     private fun handleWhatsAppChatRequest(command: String): Boolean {
         val q = norm(command)
         val mentionsWhatsApp = q.contains("whatsapp") || q.contains("whats app") || q.contains("व्हाट्सएप")
-        val mentionsBusiness = q.contains("business") || q.contains("बिजनेस")
-        val hasChatWord = listOf("chat", "conversation", "message", "चैट", "मैसेज", "बात").any { q.contains(it) }
-        val hasOpenWord = listOf("open", "launch", "start", "खोल", "ओपन", "khol", "kholo", "open karo", "khol do", "खोलना").any { q.contains(it) }
-        // Route WhatsApp + open commands here before the generic app launcher, even if speech
-        // recognition drops the word "chat". If no contact name remains, ask for it; never
-        // silently treat a named-chat request as a request to launch the WhatsApp home screen.
-        if (!hasOpenWord || (!hasChatWord && !mentionsWhatsApp)) return false
+        val chatIntent = listOf("chat","chat box","conversation","message","मैसेज","चैट","चैट बॉक्स","बात").any { q.contains(it) } &&
+            listOf("open","खोल","ओपन","khol","kholo","open karo","खोलो").any { q.contains(it) }
+        if (!mentionsWhatsApp || !chatIntent) return false
 
-        val business = mentionsBusiness || Regex("\\bwhats? ?app business\\b").containsMatchIn(q) ||
-            q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
         var name = q
-        // Remove common English, Hindi and Hinglish command phrases before matching the saved contact.
-        val removals = listOf(
-            "open the chat of", "open chat of", "open chat for", "open chat with", "open whatsapp", "open whats app", "whatsapp kholo", "whatsapp khol", "व्हाट्सएप खोलो", "व्हाट्सएप खोल",
-            "open the conversation with", "open conversation with", "open the message of",
-            "whatsapp business", "whats app business", "whatsapp", "whats app",
-            "in business", "on whatsapp", "in whatsapp", "on the whatsapp", "in the whatsapp",
-            "chat box", "conversation", "message", "chat", "please", "the", "of", "with", "in", "on", "for", "to",
-            "व्हाट्सएप बिजनेस", "व्हाट्सएप", "चैट बॉक्स", "चैट", "मैसेज", "बात",
-            "खोलकर", "खोल दो", "खोलो", "खोल", "ओपन करो", "ओपन", "कर दो", "करो", "करना",
-            "kholkar", "khol do", "kholo", "khol", "open karo", "kar do", "karo",
-            "mein", "me", "par", "ka", "ki", "ke", "ko", "ca", "सीए", "जरा", "मुझे", "please"
-        )
-        removals.sortedByDescending { it.length }.forEach { word ->
-            name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
-        }
+        listOf("whatsapp business","whats app business","व्हाट्सएप बिजनेस","whatsapp","whats app","व्हाट्सएप",
+            "chat box","chat","conversation","message","मैसेज","चैट बॉक्स","चैट","बात",
+            "please","open","opened","karo","kar do","kholo","khol do","khol","mein","me","par","ka","ki","ke",
+            "को","का","की","के","में","पर","खोलो","खोल","ओपन","करो","कर दो","करना","जरा","मुझे","की")
+            .sortedByDescending { it.length }.forEach { word ->
+                name = name.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
+            }
         name = norm(name)
         if (name.isBlank()) { status.text = "किस व्यक्ति की WhatsApp chat खोलनी है?"; return true }
+        val business = q.contains("whatsapp business") || q.contains("व्हाट्सएप बिजनेस")
         val targetPackage = if (business) "com.whatsapp.w4b" else "com.whatsapp"
-        if (packageManager.getLaunchIntentForPackage(targetPackage) == null) {
-            status.text = if (business) "WhatsApp Business is not installed or enabled on this phone." else "WhatsApp is not installed or enabled on this phone."
-            return true
-        }
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             pendingWhatsAppChatName = name
             pendingWhatsAppPackage = targetPackage
@@ -320,70 +281,34 @@ class MainActivity : Activity() {
     }
 
     private fun openWhatsAppChatForContact(name: String, targetPackage: String) {
-        val exactMatches = mutableListOf<Pair<String,String>>()
-        val fuzzyMatches = mutableListOf<Pair<String,String>>()
-        val seenNumbers = mutableSetOf<String>()
-        val wanted = norm(latinize(name))
+        val matches = mutableListOf<Pair<String,String>>()
         try {
-            contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                    ContactsContract.CommonDataKinds.Phone.NUMBER
-                ),
-                null, null,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
-            )?.use { cursor ->
-                val ni = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val pi = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while (cursor.moveToNext()) {
-                    val contactName = cursor.getString(ni) ?: continue
-                    val phone = cursor.getString(pi) ?: continue
-                    val normalizedName = norm(latinize(contactName))
-                    val normalizedPhone = phone.filter { it.isDigit() }
-                    if (normalizedPhone.isBlank() || !seenNumbers.add(normalizedPhone)) continue
-
-                    // Prefer exact saved-name matches. Keep every distinct number for that name.
-                    if (normalizedName == wanted) {
-                        exactMatches.add(contactName to phone)
-                    } else {
-                        val wantedTokens = wanted.split(" ").filter { it.length > 1 }
-                        val actualTokens = normalizedName.split(" ").filter { it.length > 1 }
-                        val hits = wantedTokens.count { w -> actualTokens.any { c ->
-                            c == w || c.startsWith(w) || w.startsWith(c) ||
-                                (minOf(w.length, c.length) >= 4 && similarity(w, c) >= 0.72)
-                        } }
-                        val coverage = hits.toDouble() / maxOf(wantedTokens.size, 1)
-                        if (wantedTokens.isNotEmpty() && coverage >= 0.80) {
-                            fuzzyMatches.add(contactName to phone)
-                        }
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                val ni=cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pi=cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while(cursor.moveToNext()) {
+                    val n=cursor.getString(ni) ?: continue
+                    val p=cursor.getString(pi) ?: continue
+                    val score = contactNameMatchScore(name,n)
+                    if (score >= 0.58) {
+                        if(matches.none { it.second==p }) matches.add(n to p)
                     }
                 }
             }
-        } catch (e: Exception) {
-            status.text = "Could not read contacts: ${e.localizedMessage}"
+        } catch(e:Exception) {
+            status.text="Could not read contacts: ${e.localizedMessage}"
             return
         }
-
-        val ranked = if (exactMatches.isNotEmpty()) exactMatches else
-            fuzzyMatches.sortedByDescending { similarity(wanted, norm(latinize(it.first))) }.take(8)
-
-        if (ranked.isEmpty()) {
-            status.text = "Contact '$name' not found. Save the person in your phone contacts first."
-            return
-        }
-        if (ranked.size > 1) {
-            val labels = ranked.mapIndexed { index, item -> "Number ${index + 1}: ${item.first} — ${item.second}" }.toTypedArray()
-            AlertDialog.Builder(this)
-                .setTitle("Choose WhatsApp number")
-                .setItems(labels) { _, which ->
-                    launchWhatsAppChat(ranked[which].second, targetPackage)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        } else {
-            launchWhatsAppChat(ranked[0].second, targetPackage)
-        }
+        val ranked=matches.sortedByDescending { similarity(latinize(name),latinize(it.first)) }.take(8)
+        if(ranked.isEmpty()) { status.text="Contact '$name' not found. Save the person in your phone contacts first."; return }
+        if(ranked.size>1) {
+            val labels=ranked.map { "${it.first} — ${it.second}" }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("Choose WhatsApp contact")
+                .setItems(labels) { _,which -> launchWhatsAppChat(ranked[which].second,targetPackage) }
+                .setNegativeButton("Cancel",null).show()
+        } else launchWhatsAppChat(ranked[0].second,targetPackage)
     }
 
     private fun launchWhatsAppChat(phone: String, targetPackage: String) {
@@ -522,71 +447,34 @@ class MainActivity : Activity() {
             try {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
-                val terms=norm(query).split(" ").filter { it.length>1 }.distinct()
-                fun isStrongMatch(text:String):Boolean {
-                    val clean=norm(text)
-                    if (terms.isEmpty() || clean.isBlank()) return false
-                    val words=clean.split(" ").filter { it.isNotBlank() }
-                    val hits=terms.count { term -> words.any { word ->
-                        word==term || word.contains(term) || term.contains(word) ||
-                            (minOf(word.length,term.length)>=3 && similarity(word,term)>=0.56)
-                    } }
-                    return hits==terms.size
+                val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
+                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                // First pass is filename-only and does not initialize OCR at all.
+                val filenameMatches=candidates.filter { item ->
+                    val name=norm(item.first)
+                    terms.count { name.contains(it) }>=needed
                 }
-                // OCR often joins/splits company names or confuses similar letters.
-                fun isOcrMatch(text:String):Boolean {
-                    if (isStrongMatch(text)) return true
-                    val compactQuery=terms.joinToString("").filter { it.isLetterOrDigit() }
-                    val words=norm(text).split(" ").filter { it.isNotBlank() }
-                    if (compactQuery.length<5 || words.isEmpty()) return false
-                    for (start in words.indices) {
-                        var joined=""
-                        for (end in start until minOf(words.size,start+3)) {
-                            joined += words[end].filter { it.isLetterOrDigit() }
-                            if (joined.length>=5 && similarity(compactQuery,joined)>=0.64) return true
-                        }
-                    }
-                    return false
-                }
-                val filenameMatches=candidates.filter { item -> isStrongMatch(item.first) }
                 found.addAll(filenameMatches)
-                // Always scan document contents too; invoice issuer may only appear inside the PDF.
-                val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
-                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-                try {
-                    // OCR/content extraction is limited to documents. Photos remain searchable by filename,
-                    // but are not opened for OCR so large photo libraries do not slow every search.
-                    // Search every collected supported document, not only the newest 2,000.
-                    // PDFs are processed first because their contents are commonly image-only scans.
-                    val scanItems=candidates.filter { item ->
-                        item.first.lowercase(Locale.ROOT).let { it.endsWith(".pdf") ||
-                            it.endsWith(".txt") || it.endsWith(".rtf") || it.endsWith(".csv") ||
-                            it.endsWith(".doc") || it.endsWith(".docx") || it.endsWith(".xls") ||
-                            it.endsWith(".xlsx") || it.endsWith(".ppt") || it.endsWith(".pptx") }
-                    }.sortedBy { if (it.first.lowercase(Locale.ROOT).endsWith(".pdf")) 0 else 1 }
+                // OCR is initialized only when no filename matches; keep fallback bounded for speed.
+                if(filenameMatches.isEmpty()) {
+                    val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
+                        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                    try {
+                    val scanItems=candidates.take(40)
                     for(item in scanItems) {
                         var body=""
                         try {
                             val mime=contentResolver.getType(item.second).orEmpty()
-                            val ext=item.first.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                            if(mime=="text/plain" || ext in setOf("txt","rtf","csv")) {
-                                body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(1000000) }.orEmpty()
-                            } else if(mime=="application/pdf" || ext=="pdf") {
+                            if(mime=="text/plain" || item.first.lowercase(Locale.ROOT).endsWith(".txt")) {
+                                body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(500000) }.orEmpty()
+                            } else if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                        // Rasterize PDF pages at a consistent readable resolution before ML Kit OCR.
-                                        // Some Android PDF viewers return pages larger than the bitmap cap;
-                                        // render with an explicit destination rectangle and scale matrix.
-                                        for(pageIndex in 0 until renderer.pageCount) {
+                                        for(pageIndex in 0 until minOf(renderer.pageCount,3)) {
                                             renderer.openPage(pageIndex).use { page ->
-                                                val scale=minOf(1800f/page.width.toFloat(),2400f/page.height.toFloat(),2f)
-                                                val bitmapWidth=(page.width*scale).toInt().coerceAtLeast(1)
-                                                val bitmapHeight=(page.height*scale).toInt().coerceAtLeast(1)
-                                                val bitmap=android.graphics.Bitmap.createBitmap(bitmapWidth,bitmapHeight,android.graphics.Bitmap.Config.ARGB_8888)
+                                                val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
+                                                page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                                 try {
-                                                    val matrix=android.graphics.Matrix().apply { setScale(scale,scale) }
-                                                    val destination=android.graphics.Rect(0,0,bitmapWidth,bitmapHeight)
-                                                    page.render(bitmap,destination,matrix,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                                     val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
                                                     body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
                                                 } finally { bitmap.recycle() }
@@ -597,13 +485,14 @@ class MainActivity : Activity() {
                             } else if(mime.startsWith("image/") || item.first.matches(Regex("(?i).*\\.(jpg|jpeg|png|webp|heic)$"))) {
                                 val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
                                 body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
-                            } else {
-                                if(ext in setOf("docx","xlsx","pptx")) body=readOfficeText(item.second,ext)
                             }
                         } catch (_:Exception) {}
-                        if(isOcrMatch(body) && found.none { it.second==item.second }) found.add(item)
+                        val haystack=(norm(item.first)+" "+norm(body))
+                        val hits=terms.count { haystack.contains(it) }
+                        if(hits>=needed) found.add(item)
                     }
-                } finally { recognizer.close() }
+                    } finally { recognizer.close() }
+                }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
                 progressDialog.dismiss()
@@ -615,112 +504,64 @@ class MainActivity : Activity() {
                     status.text=if (roots.isEmpty()) "No matching file found in shared phone storage." else "No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
                     return@runOnUiThread
                 }
-                lastDocumentResults = found.toList()
-                status.text="Found " + found.size + " matching document(s). Select one to open; returning from the viewer will bring this list back."
-                showDocumentResults()
+                if(found.size==1) {
+                    status.text="Opening: " + found[0].first
+                    openWhatsAppFile(found[0].second)
+                    return@runOnUiThread
+                }
+                status.text="Found " + found.size + " possible matches. Choose the right document."
+                AlertDialog.Builder(this).setTitle("Matching WhatsApp documents").setItems(found.map { it.first }.toTypedArray()) { _,which ->
+                    openWhatsAppFile(found[which].second)
+                }.setNegativeButton("Close",null).show()
             }
         }.start()
-    }
-
-    private fun showDocumentResults() {
-        if (lastDocumentResults.isEmpty() || isFinishing) return
-        documentResultsDialog?.dismiss()
-        val results = lastDocumentResults
-        val resultsView = ListView(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1,
-                results.mapIndexed { index, item -> "${index + 1}. ${item.first}" })
-            setOnItemClickListener { _, _, which, _ ->
-                val selected = results.getOrNull(which) ?: return@setOnItemClickListener
-                restoreDocumentResultsOnResume = true
-                documentResultsDialog?.dismiss()
-                documentResultsDialog = null
-                status.text = "Opening: ${selected.first}"
-                openWhatsAppFile(selected.second)
-            }
-        }
-        documentResultsDialog = AlertDialog.Builder(this)
-            .setTitle("Matching documents (${results.size})")
-            .setView(resultsView)
-            .setPositiveButton("Close", null)
-            .create()
-        documentResultsDialog?.setOnDismissListener { documentResultsDialog = null }
-        documentResultsDialog?.show()
-        documentResultsDialog?.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
-            (resources.displayMetrics.heightPixels * 0.72f).toInt()
-        )
-    }
-
-    private fun readOfficeText(uri:Uri, extension:String):String {
-        val wanted=if(extension=="docx") setOf("word/document.xml","word/header1.xml","word/footer1.xml")
-            else if(extension=="xlsx") setOf("xl/sharedStrings.xml","xl/workbook.xml") + (1..100).map { "xl/worksheets/sheet$it.xml" }
-            else if(extension=="pptx") (1..200).map { "ppt/slides/slide$it.xml" }.toSet()
-            else emptySet()
-        val out=StringBuilder()
-        contentResolver.openInputStream(uri)?.use { input ->
-            java.util.zip.ZipInputStream(input).use { zip ->
-                var entry=zip.nextEntry
-                while(entry!=null) {
-                    if(entry.name in wanted) {
-                        val bytes=zip.readBytes()
-                        val xml=String(bytes,Charsets.UTF_8)
-                        val text=xml.replace(Regex("<[^>]+>")," ")
-                            .replace("&amp;","&").replace("&lt;","<").replace("&gt;",">")
-                            .replace("&quot;","\"").replace("&apos;","'")
-                            .replace(Regex("\\s+")," ")
-                        out.append(text).append(' ')
-                    }
-                    zip.closeEntry()
-                    entry=zip.nextEntry
-                }
-            }
-        }
-        return out.toString()
     }
 
     private fun collectAllSharedStorageFiles(out:MutableList<Pair<String,Uri>>) {
         if (!hasAllFilesAccess()) throw SecurityException("Allow access to manage all files in Android Settings first.")
         val collection=android.provider.MediaStore.Files.getContentUri("external")
-        val projection=arrayOf(
-            android.provider.MediaStore.Files.FileColumns._ID,
-            android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME
-        )
-        // Do not filter by MEDIA_TYPE or MIME_TYPE here: Android vendors classify PDFs,
-        // downloads and documents differently, which caused valid files to be skipped.
-        contentResolver.query(collection,projection,null,null,
+        val projection=arrayOf(android.provider.MediaStore.Files.FileColumns._ID,
+            android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME,
+            android.provider.MediaStore.Files.FileColumns.MIME_TYPE)
+        val selection="(${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MIME_TYPE} IN (?,?,?,?))"
+        val args=arrayOf(
+            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+            android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_NONE.toString(),
+            "application/pdf","application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        contentResolver.query(collection,projection,selection,args,
             android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED+" DESC")?.use { cur ->
             val idCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns._ID)
             val nameCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME)
-            while(cur.moveToNext() && out.size<20000) {
+            while(cur.moveToNext() && out.size<5000) {
                 val id=cur.getLong(idCol)
                 val name=cur.getString(nameCol) ?: continue
                 val lower=name.lowercase(Locale.ROOT)
                 if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                     lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
-                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") ||
-                    lower.endsWith(".xlsx") || lower.endsWith(".pptx") || lower.endsWith(".ppt") || lower.endsWith(".pptx") ||
-                    lower.endsWith(".txt") || lower.endsWith(".rtf") || lower.endsWith(".csv")) {
+                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") || lower.endsWith(".txt")) {
                     out.add(name to android.content.ContentUris.withAppendedId(collection,id))
                 }
             }
-        } ?: throw IllegalStateException("Android did not return phone storage files. Check All files access permission.")
+        }
     }
 
     private fun collectSearchableFiles(tree:Uri,parentId:String,depth:Int,out:MutableList<Pair<String,Uri>>) {
-        if(depth>20 || out.size>=2000) return
+        if(depth>12 || out.size>=500) return
         val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parentId)
         val projection=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
         try { contentResolver.query(children,projection,null,null,DocumentsContract.Document.COLUMN_LAST_MODIFIED+" DESC")?.use { cur ->
             val idCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val mimeCol=cur.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            while(cur.moveToNext() && out.size<2000) {
+            while(cur.moveToNext() && out.size<500) {
                 val id=cur.getString(idCol) ?: continue
                 val name=cur.getString(nameCol) ?: "WhatsApp document"
                 val mime=cur.getString(mimeCol) ?: ""
                 if(mime==DocumentsContract.Document.MIME_TYPE_DIR) collectSearchableFiles(tree,id,depth+1,out)
                 else if(mime=="application/pdf" || mime.startsWith("image/") || mime=="text/plain" ||
-                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic|txt|docx|xlsx|pptx)$")))
+                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic|txt)$")))
                     out.add(name to DocumentsContract.buildDocumentUriUsingTree(tree,id))
             }
         } } catch (_:Exception) {}
@@ -809,15 +650,8 @@ class MainActivity : Activity() {
                 while (cursor.moveToNext()) {
                     val n = cursor.getString(ni) ?: continue
                     val p = cursor.getString(pi) ?: continue
-                    val query = norm(latinize(name))
-                    val contact = norm(latinize(n))
-                    val queryTokens = query.split(" ").filter { it.length > 1 }
-                    val contactTokens = contact.split(" ").filter { it.length > 1 }
-                    val tokenHits = queryTokens.count { q -> contactTokens.any { c -> c == q || c.startsWith(q) || q.startsWith(c) } }
-                    val tokenScore = tokenHits.toDouble() / maxOf(queryTokens.size, 1)
-                    val nameScore = similarity(query, contact)
-                    if (contact == query || (queryTokens.isNotEmpty() && tokenHits == queryTokens.size) ||
-                        (query.length >= 5 && nameScore >= 0.82)) {
+                    val score = contactNameMatchScore(name,n)
+                    if (score >= 0.58) {
                         if (matches.none { it.second == p }) matches.add(n to p)
                     }
                 }
@@ -1049,6 +883,38 @@ class MainActivity : Activity() {
         launch(app)
         status.text = "${app.label} opened. Search for '$query' inside the app; this app does not expose a standard external search command."
         return true
+    }
+
+    // More forgiving contact lookup: handles partial names, token order, common
+    // speech-recognition spelling errors and Hindi/English transliteration.
+    private fun contactNameMatchScore(spoken:String, saved:String):Double {
+        fun clean(value:String):String {
+            val v = norm(latinize(value))
+            val ignored = setOf("mr","mrs","ms","shri","shree","ji","sir","madam","bhai","bro")
+            return v.split(" ").filter { it.isNotBlank() && it !in ignored }.joinToString(" ")
+        }
+        val q = clean(spoken)
+        val c = clean(saved)
+        if (q.isBlank() || c.isBlank()) return 0.0
+        if (q == c) return 1.0
+        val qt = q.split(" ").filter { it.length > 1 }
+        val ct = c.split(" ").filter { it.length > 1 }
+        if (qt.isEmpty() || ct.isEmpty()) return similarity(q,c)
+        val tokenScores = qt.map { token ->
+            ct.maxOfOrNull { candidate ->
+                when {
+                    token == candidate -> 1.0
+                    token.startsWith(candidate) || candidate.startsWith(token) ->
+                        minOf(token.length,candidate.length).toDouble()/maxOf(token.length,candidate.length)
+                    else -> similarity(token,candidate)
+                }
+            } ?: 0.0
+        }
+        val coverage = tokenScores.count { it >= 0.62 }.toDouble()/qt.size
+        val average = tokenScores.average()
+        val whole = similarity(q,c)
+        val compact = similarity(q.replace(" ",""),c.replace(" ",""))
+        return maxOf(coverage*0.72 + average*0.18 + whole*0.10, compact*0.82)
     }
 
     private fun similarity(a:String,b:String):Double {
