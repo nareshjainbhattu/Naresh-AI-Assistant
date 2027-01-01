@@ -388,7 +388,9 @@ class MainActivity : Activity() {
                         var body=""
                         try {
                             val mime=contentResolver.getType(item.second).orEmpty()
-                            if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
+                            if(mime=="text/plain" || item.first.lowercase(Locale.ROOT).endsWith(".txt")) {
+                                body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(500000) }.orEmpty()
+                            } else if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
                                         for(pageIndex in 0 until minOf(renderer.pageCount,3)) {
@@ -461,7 +463,7 @@ class MainActivity : Activity() {
                 val lower=name.lowercase(Locale.ROOT)
                 if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                     lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
-                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx")) {
+                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") || lower.endsWith(".txt")) {
                     out.add(name to android.content.ContentUris.withAppendedId(collection,id))
                 }
             }
@@ -481,8 +483,8 @@ class MainActivity : Activity() {
                 val name=cur.getString(nameCol) ?: "WhatsApp document"
                 val mime=cur.getString(mimeCol) ?: ""
                 if(mime==DocumentsContract.Document.MIME_TYPE_DIR) collectSearchableFiles(tree,id,depth+1,out)
-                else if(mime=="application/pdf" || mime.startsWith("image/") ||
-                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic)$")))
+                else if(mime=="application/pdf" || mime.startsWith("image/") || mime=="text/plain" ||
+                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic|txt)$")))
                     out.add(name to DocumentsContract.buildDocumentUriUsingTree(tree,id))
             }
         } } catch (_:Exception) {}
