@@ -281,43 +281,70 @@ class MainActivity : Activity() {
     }
 
     private fun openWhatsAppChatForContact(name: String, targetPackage: String) {
-        val matches = mutableListOf<Pair<String,String>>()
+        val exactMatches = mutableListOf<Pair<String,String>>()
+        val fuzzyMatches = mutableListOf<Pair<String,String>>()
+        val seenNumbers = mutableSetOf<String>()
+        val wanted = norm(latinize(name))
         try {
-            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
-                val ni=cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val pi=cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while(cursor.moveToNext()) {
-                    val n=cursor.getString(ni) ?: continue
-                    val p=cursor.getString(pi) ?: continue
-                    val wanted=norm(latinize(name))
-                    val actual=norm(latinize(n))
-                    val wantedTokens=wanted.split(" ").filter { it.length>1 }
-                    val actualTokens=actual.split(" ").filter { it.length>1 }
-                    val hits=wantedTokens.count { w -> actualTokens.any { a ->
-                        a==w || a.startsWith(w) || w.startsWith(a) ||
-                        (minOf(w.length,a.length)>=4 && similarity(w,a)>=0.72)
-                    } }
-                    val tokenCoverage=hits.toDouble()/maxOf(wantedTokens.size,1)
-                    if (wanted==actual || (wantedTokens.isNotEmpty() && tokenCoverage>=0.80) ||
-                        (wanted.length>=5 && similarity(wanted,actual)>=0.76)) {
-                        if(matches.none { it.second==p }) matches.add(n to p)
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null, null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            )?.use { cursor ->
+                val ni = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pi = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val contactName = cursor.getString(ni) ?: continue
+                    val phone = cursor.getString(pi) ?: continue
+                    val normalizedName = norm(latinize(contactName))
+                    val normalizedPhone = phone.filter { it.isDigit() }
+                    if (normalizedPhone.isBlank() || !seenNumbers.add(normalizedPhone)) continue
+
+                    // Prefer exact saved-name matches. Keep every distinct number for that name.
+                    if (normalizedName == wanted) {
+                        exactMatches.add(contactName to phone)
+                    } else {
+                        val wantedTokens = wanted.split(" ").filter { it.length > 1 }
+                        val actualTokens = normalizedName.split(" ").filter { it.length > 1 }
+                        val hits = wantedTokens.count { w -> actualTokens.any { c ->
+                            c == w || c.startsWith(w) || w.startsWith(c) ||
+                                (minOf(w.length, c.length) >= 4 && similarity(w, c) >= 0.72)
+                        } }
+                        val coverage = hits.toDouble() / maxOf(wantedTokens.size, 1)
+                        if (wantedTokens.isNotEmpty() && coverage >= 0.80) {
+                            fuzzyMatches.add(contactName to phone)
+                        }
                     }
                 }
             }
-        } catch(e:Exception) {
-            status.text="Could not read contacts: ${e.localizedMessage}"
+        } catch (e: Exception) {
+            status.text = "Could not read contacts: ${e.localizedMessage}"
             return
         }
-        val ranked=matches.sortedByDescending { similarity(latinize(name),latinize(it.first)) }.take(8)
-        if(ranked.isEmpty()) { status.text="Contact '$name' not found. Save the person in your phone contacts first."; return }
-        if(ranked.size>1) {
-            val labels=ranked.map { "${it.first} — ${it.second}" }.toTypedArray()
-            AlertDialog.Builder(this).setTitle("Choose WhatsApp contact")
-                .setItems(labels) { _,which -> launchWhatsAppChat(ranked[which].second,targetPackage) }
-                .setNegativeButton("Cancel",null).show()
-        } else launchWhatsAppChat(ranked[0].second,targetPackage)
+
+        val ranked = if (exactMatches.isNotEmpty()) exactMatches else
+            fuzzyMatches.sortedByDescending { similarity(wanted, norm(latinize(it.first))) }.take(8)
+
+        if (ranked.isEmpty()) {
+            status.text = "Contact '$name' not found. Save the person in your phone contacts first."
+            return
+        }
+        if (ranked.size > 1) {
+            val labels = ranked.mapIndexed { index, item -> "Number ${index + 1}: ${item.first} — ${item.second}" }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Choose WhatsApp number")
+                .setItems(labels) { _, which ->
+                    launchWhatsAppChat(ranked[which].second, targetPackage)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        } else {
+            launchWhatsAppChat(ranked[0].second, targetPackage)
+        }
     }
 
     private fun launchWhatsAppChat(phone: String, targetPackage: String) {
