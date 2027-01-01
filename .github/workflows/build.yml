@@ -51,6 +51,30 @@ jobs:
                   s=s.replace("<application", tag+"\n    <application",1)
           if "<queries>" not in s:
               s=s.replace("<application", '<queries>\\n        <package android:name="com.whatsapp" />\\n        <package android:name="com.whatsapp.w4b" />\\n    </queries>\\n    <application', 1)
+          # Make Naresh AI Assistant available in Android's Share sheet for shared links/media.
+          if 'android.intent.action.SEND' not in s:
+              s=s.replace('</activity>', '''
+                  <intent-filter>
+                      <action android:name="android.intent.action.SEND" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <data android:mimeType="text/plain" />
+                  </intent-filter>
+                  <intent-filter>
+                      <action android:name="android.intent.action.SEND" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <data android:mimeType="video/*" />
+                  </intent-filter>
+                  <intent-filter>
+                      <action android:name="android.intent.action.SEND" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <data android:mimeType="image/*" />
+                  </intent-filter>
+                  <intent-filter>
+                      <action android:name="android.intent.action.SEND_MULTIPLE" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <data android:mimeType="image/*" />
+                  </intent-filter>
+              </activity>''',1)
           p.write_text(s)
           PY
           python3 - <<'PY'
