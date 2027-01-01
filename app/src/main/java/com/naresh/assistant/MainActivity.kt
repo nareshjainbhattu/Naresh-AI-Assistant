@@ -453,63 +453,50 @@ class MainActivity : Activity() {
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
                 val normalizedQuery=norm(query).lowercase(Locale.ROOT)
                 val rawTokens=normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
-                // Keep spoken initials: "D W D D" must not become an empty query.
                 val letterTokens=rawTokens.filter { it.length==1 && it[0].isLetterOrDigit() }
-                val acronym=letterTokens.joinToString("")
                 val compactQuery=normalizedQuery.filter { it.isLetterOrDigit() }
-                val collapsedAcronym=acronym.replace(Regex("(.)\\\\1+"), "$1")
-                val terms=(rawTokens.filter { it.length>1 } + listOfNotNull(
-                    compactQuery.takeIf { it.length>=2 },
-                    acronym.takeIf { it.length>=2 },
-                    collapsedAcronym.takeIf { it.length>=2 }
-                )).distinct()
+                val acronym=letterTokens.joinToString("")
+                val terms=(rawTokens.filter { it.length>1 } + listOfNotNull(compactQuery.takeIf { it.length>=2 },acronym.takeIf { it.length>=2 })).distinct()
                 val needed=if(rawTokens.size<=1 || letterTokens.isNotEmpty()) 1 else minOf(terms.size,2)
-                // First pass is filename-only; compare normal words and compact spoken initials.
-                val filenameMatches=candidates.filter { item ->
-                    val name=norm(item.first).lowercase(Locale.ROOT)
-                    val compactName=name.filter { it.isLetterOrDigit() }
-                    val normalHits=terms.count { term -> term.length>1 && (name.contains(term) || compactName.contains(term)) }
-                    val acronymHit=listOfNotNull(compactQuery.takeIf { it.length>=2 },collapsedAcronym.takeIf { it.length>=2 })
-                        .any { code -> compactName.contains(code) || code.contains(compactName) && compactName.length>=2 }
-                    normalHits>=needed || acronymHit
+                fun matchesText(value:String):Boolean {
+                    val plain=norm(value).lowercase(Locale.ROOT)
+                    val compact=plain.filter { it.isLetterOrDigit() }
+                    val hits=terms.count { term -> plain.contains(term) || compact.contains(term.filter { it.isLetterOrDigit() }) }
+                    return hits>=needed || (compactQuery.length>=2 && compact.contains(compactQuery)) || (acronym.length>=2 && compact.contains(acronym))
                 }
-                found.addAll(filenameMatches)
-                // OCR is initialized only when no filename matches; keep fallback bounded for speed.
-                if(filenameMatches.isEmpty()) {
-                    val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
-                        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                val seen=HashSet<String>()
+                for(item in candidates) { if(matchesText(item.first)) { found.add(item); seen.add(item.second.toString()) } }
+                val textItems=candidates.filter { item ->
+                    val lower=item.first.lowercase(Locale.ROOT)
+                    lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".rtf") || lower.endsWith(".md")
+                }
+                for(item in textItems) {
                     try {
-                    val scanItems=candidates.take(40)
-                    for(item in scanItems) {
-                        var body=""
-                        try {
-                            val mime=contentResolver.getType(item.second).orEmpty()
-                            if(mime=="text/plain" || item.first.lowercase(Locale.ROOT).endsWith(".txt")) {
-                                body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(500000) }.orEmpty()
-                            } else if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
+                        val body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(1000000) }.orEmpty()
+                        if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
+                    } catch (_:Exception) {}
+                }
+                val pdfItems=candidates.filter { it.first.lowercase(Locale.ROOT).endsWith(".pdf") }
+                if(pdfItems.isNotEmpty()) {
+                    val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                    try {
+                        for(item in pdfItems) {
+                            if(seen.contains(item.second.toString())) continue
+                            try {
+                                var body=""
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
                                         for(pageIndex in 0 until minOf(renderer.pageCount,3)) {
                                             renderer.openPage(pageIndex).use { page ->
-                                                val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
-                                                page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                                try {
-                                                    val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0)
-                                                    body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " "
-                                                } finally { bitmap.recycle() }
+                                                val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1600),page.height.coerceAtMost(2200),android.graphics.Bitmap.Config.ARGB_8888)
+                                                try { page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0); body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " " } finally { bitmap.recycle() }
                                             }
                                         }
                                     }
                                 }
-                            } else if(mime.startsWith("image/") || item.first.matches(Regex("(?i).*\\.(jpg|jpeg|png|webp|heic)$"))) {
-                                val image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,item.second)
-                                body=com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text
-                            }
-                        } catch (_:Exception) {}
-                        val haystack=(norm(item.first)+" "+norm(body))
-                        val hits=terms.count { haystack.contains(it) }
-                        if(hits>=needed) found.add(item)
-                    }
+                                if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
+                            } catch (_:Exception) {}
+                        }
                     } finally { recognizer.close() }
                 }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
@@ -542,13 +529,14 @@ class MainActivity : Activity() {
         val projection=arrayOf(android.provider.MediaStore.Files.FileColumns._ID,
             android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME,
             android.provider.MediaStore.Files.FileColumns.MIME_TYPE)
-        val selection="(${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MIME_TYPE} IN (?,?,?,?))"
+        val selection="(${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${android.provider.MediaStore.Files.FileColumns.MIME_TYPE} IN (?,?,?,?,?,?,?,?))"
         val args=arrayOf(
             android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
             android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_NONE.toString(),
-            "application/pdf","application/msword",
+            "application/pdf","application/msword","application/rtf","text/plain","text/csv",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation")
         contentResolver.query(collection,projection,selection,args,
             android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED+" DESC")?.use { cur ->
             val idCol=cur.getColumnIndexOrThrow(android.provider.MediaStore.Files.FileColumns._ID)
@@ -559,7 +547,9 @@ class MainActivity : Activity() {
                 val lower=name.lowercase(Locale.ROOT)
                 if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                     lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
-                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") || lower.endsWith(".txt")) {
+                    lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") || lower.endsWith(".xlsx") ||
+                    lower.endsWith(".ppt") || lower.endsWith(".pptx") || lower.endsWith(".rtf") || lower.endsWith(".csv") ||
+                    lower.endsWith(".md") || lower.endsWith(".odt") || lower.endsWith(".ods") || lower.endsWith(".odp") || lower.endsWith(".txt")) {
                     out.add(name to android.content.ContentUris.withAppendedId(collection,id))
                 }
             }
