@@ -230,7 +230,7 @@ class MainActivity : Activity() {
     private fun openPhoneFilesSearch() {
         if (!hasAllFilesAccess()) { requestAllFilesAccess(); return }
         val box=EditText(this).apply { hint="Enter file name or words inside the file"; setSingleLine(false); minLines=2 }
-        AlertDialog.Builder(this).setTitle("Search all phone storage")
+        AlertDialog.Builder(this).setTitle("Search Entire Phone Storage")
             .setMessage("Search shared internal storage for PDFs, photos and common documents.")
             .setView(box)
             .setPositiveButton("Search") { _,_ -> runDocumentSearch(box.text.toString().trim(), emptyList()) }
