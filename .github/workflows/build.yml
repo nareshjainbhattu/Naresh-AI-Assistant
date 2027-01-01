@@ -54,7 +54,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path('project/NareshAI-Native-Android-Project/app/build.gradle.kts')
-          s=p.read_text().replace('versionCode = 1', 'versionCode = 15').replace('versionName = "1.0"', 'versionName = "2.4"')
+          s=p.read_text().replace('versionCode = 1', 'versionCode = 16').replace('versionName = "1.0"', 'versionName = "2.5"')
           p.write_text(s)
           PY
 
@@ -86,6 +86,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Naresh-AI-Assistant-v2.4-APK
+          name: Naresh-AI-Assistant-v2.5-APK
           path: project/NareshAI-Native-Android-Project/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
