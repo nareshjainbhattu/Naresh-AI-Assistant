@@ -452,60 +452,18 @@ class MainActivity : Activity() {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
                 val normalizedQuery=norm(query).lowercase(Locale.ROOT)
-                val rawTokens=normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
-                val letterTokens=rawTokens.filter { it.length==1 && it[0].isLetterOrDigit() }
                 val compactQuery=normalizedQuery.filter { it.isLetterOrDigit() }
-                val acronym=letterTokens.joinToString("")
-                val terms=(rawTokens.filter { it.length>1 } + listOfNotNull(compactQuery.takeIf { it.length>=2 },acronym.takeIf { it.length>=2 })).distinct()
-                val needed=if(rawTokens.size<=1 || letterTokens.isNotEmpty()) 1 else minOf(terms.size,2)
-                fun matchesText(value:String):Boolean {
-                    val plain=norm(value).lowercase(Locale.ROOT)
+                fun filenameMatches(fileName:String):Boolean {
+                    val plain=norm(fileName).lowercase(Locale.ROOT)
                     val compact=plain.filter { it.isLetterOrDigit() }
-                    val hits=terms.count { term -> plain.contains(term) || compact.contains(term.filter { it.isLetterOrDigit() }) }
-                    return hits>=needed || (compactQuery.length>=2 && compact.contains(compactQuery)) || (acronym.length>=2 && compact.contains(acronym))
+                    return plain.contains(normalizedQuery) ||
+                        (compactQuery.length>=2 && compact.contains(compactQuery))
                 }
+                // This command is specifically a filename search. Do not open files
+                // automatically and do not OCR their contents; always show names first.
                 val seen=HashSet<String>()
-                for(item in candidates) { if(matchesText(item.first)) { found.add(item); seen.add(item.second.toString()) } }
-                // If the requested term is already present in a filename, return those
-                // results immediately instead of OCR-scanning every PDF in storage.
-                if(found.isEmpty()) {
-                    val textItems=candidates.filter { item ->
-                        val lower=item.first.lowercase(Locale.ROOT)
-                        lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".rtf") || lower.endsWith(".md")
-                    }.take(150)
-                    for(item in textItems) {
-                        try {
-                            val body=contentResolver.openInputStream(item.second)?.bufferedReader()?.use { it.readText().take(300000) }.orEmpty()
-                            if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
-                        } catch (_:Exception) {}
-                    }
-                }
-                // Search the full text of multi-page PDFs (up to 30 pages per PDF).
-                // Keep the number of PDFs bounded so a large phone library does not run forever.
-                if(found.isEmpty()) {
-                    val pdfItems=candidates.filter { it.first.lowercase(Locale.ROOT).endsWith(".pdf") }.take(12)
-                    if(pdfItems.isNotEmpty()) {
-                        val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-                        try {
-                            for(item in pdfItems) {
-                                if(seen.contains(item.second.toString())) continue
-                                try {
-                                    var body=""
-                                    contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
-                                        android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                            for(pageIndex in 0 until minOf(renderer.pageCount,30)) {
-                                                renderer.openPage(pageIndex).use { page ->
-                                                    val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1400),page.height.coerceAtMost(1800),android.graphics.Bitmap.Config.ARGB_8888)
-                                                    try { page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); val image=com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap,0); body += com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).text + " " } finally { bitmap.recycle() }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if(matchesText(body) && seen.add(item.second.toString())) found.add(item)
-                                } catch (_:Exception) {}
-                            }
-                        } finally { recognizer.close() }
-                    }
+                for(item in candidates) {
+                    if(filenameMatches(item.first) && seen.add(item.second.toString())) found.add(item)
                 }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
@@ -518,13 +476,8 @@ class MainActivity : Activity() {
                     status.text=if (roots.isEmpty()) "No matching file found in shared phone storage." else "No match found. Make sure the WhatsApp Media folder is selected and the document is saved there."
                     return@runOnUiThread
                 }
-                if(found.size==1) {
-                    status.text="Opening: " + found[0].first
-                    openWhatsAppFile(found[0].second)
-                    return@runOnUiThread
-                }
-                status.text="Found " + found.size + " possible matches. Choose the right document."
-                AlertDialog.Builder(this).setTitle("Matching WhatsApp documents").setItems(found.map { it.first }.toTypedArray()) { _,which ->
+                status.text="Found " + found.size + " files. Select a filename to open it."
+                AlertDialog.Builder(this).setTitle("Matching file names (" + found.size + ")").setItems(found.map { it.first }.toTypedArray()) { _,which ->
                     openWhatsAppFile(found[which].second)
                 }.setNegativeButton("Close",null).show()
             }
