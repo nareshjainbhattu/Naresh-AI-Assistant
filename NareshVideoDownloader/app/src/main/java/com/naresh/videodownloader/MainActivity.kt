@@ -15,8 +15,6 @@ import java.net.URL
 import java.util.Locale
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import com.yausername.youtubedl_android.FFmpeg
-import com.yausername.youtubedl_android.Aria2c
 
 class MainActivity : Activity() {
     private lateinit var link: EditText
@@ -25,7 +23,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
-        try { YoutubeDL.getInstance().init(this); FFmpeg.getInstance().init(this); Aria2c.getInstance().init(this); status.text = "Built-in download engine ready." } catch (e: Exception) { status.text = "Engine setup: ${e.message}" }
+        try { YoutubeDL.getInstance().init(this); status.text = "Built-in download engine ready." } catch (e: Exception) { status.text = "Engine setup: ${e.message}" }
         acceptShare(intent)
     }
 
@@ -166,10 +164,10 @@ class MainActivity : Activity() {
                 val req = YoutubeDLRequest(raw)
                 req.addOption("--no-mtime")
                 req.addOption("--yes-playlist")
-                req.addOption("-f", "bv*+ba/b")
+                req.addOption("-f", "best[ext=mp4]/best")
                 req.addOption("--merge-output-format", "mp4")
                 req.addOption("-o", dir.absolutePath + "/%(title).150B [%(id)s].%(ext)s")
-                YoutubeDL.getInstance().execute(req, { progress, eta -> runOnUiThread { status.text = "Downloading ${progress.toInt()}% · ETA ${eta}s" } })
+                YoutubeDL.getInstance().execute(req, "NareshDownload") { progress, eta, line -> runOnUiThread { status.text = "Downloading ${progress.toInt()}% · ETA ${eta}s" } }
                 val outputs = dir.listFiles()?.filter { it.isFile && it.length() > 0 && it.absolutePath !in before } ?: emptyList()
                 var saved = 0
                 outputs.forEach { f -> if (copyToDownloads(f)) saved++ }
