@@ -18,6 +18,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 class MainActivity : Activity() {
+    companion object { const val ACTION_WIDGET_LISTEN = "com.naresh.assistant.ACTION_WIDGET_LISTEN" }
     private lateinit var input: EditText
     private lateinit var status: TextView
     private val apps = mutableListOf<AppEntry>()
@@ -39,8 +40,16 @@ class MainActivity : Activity() {
         window.navigationBarColor = android.graphics.Color.rgb(11,18,32)
         buildUi()
         handleIncomingShare(intent)
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        if (intent?.action == ACTION_WIDGET_LISTEN) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                window.decorView.postDelayed({ listen() }, 250)
+            } else {
+                status.text = "पहली बार माइक की अनुमति दें।"
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+            }
+        } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
