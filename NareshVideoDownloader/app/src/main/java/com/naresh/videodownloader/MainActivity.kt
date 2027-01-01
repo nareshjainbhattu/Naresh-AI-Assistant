@@ -67,7 +67,7 @@ class MainActivity : Activity() {
             text = "Download video"
             setOnClickListener { downloadLink(link.text.toString().trim()) }
         }
-        val cookies = Button(this).apply { text = "Import Instagram cookies (.txt)"; setOnClickListener { val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "text/*" }; startActivityForResult(pick, pickCookiesRequest) } }
+        val settings = Button(this).apply { text = "Settings"; setOnClickListener { showNetworkSettings() } }
         val paste = Button(this).apply {
             text = "Paste link"
             setOnClickListener {
@@ -86,12 +86,12 @@ class MainActivity : Activity() {
         root.addView(link, LinearLayout.LayoutParams(-1, -2))
         root.addView(download, LinearLayout.LayoutParams(-1, -2))
         root.addView(paste, LinearLayout.LayoutParams(-1, -2))
-        root.addView(cookies, LinearLayout.LayoutParams(-1, -2))
+        root.addView(settings, LinearLayout.LayoutParams(-1, -2))
         root.addView(status)
         setContentView(root)
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { super.onActivityResult(requestCode, resultCode, data); if (requestCode == pickCookiesRequest && resultCode == RESULT_OK) { val uri = data?.data ?: return; try { val target = java.io.File(filesDir, "site-cookies.txt"); contentResolver.openInputStream(uri).use { input -> target.outputStream().use { output -> if (input == null) throw java.io.IOException("No file selected"); input.copyTo(output) } }; cookiesFile = target; status.text = "Cookies imported privately. Keep them secure; they act like your login." } catch (e: Exception) { status.text = "Cookie import failed: ${e.message}" } } }
+    private fun showNetworkSettings() {\n        android.app.AlertDialog.Builder(this)\n            .setTitle("Network settings")\n            .setMessage("Downloads are attempted without cookies first. Import cookies only if a site requires you to sign in or blocks anonymous requests.")\n            .setPositiveButton("Import cookies.txt") { _, _ ->\n                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "text/*" }\n                startActivityForResult(pick, pickCookiesRequest)\n            }\n            .setNegativeButton("Close", null)\n            .show()\n    }\n\n    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { super.onActivityResult(requestCode, resultCode, data); if (requestCode == pickCookiesRequest && resultCode == RESULT_OK) { val uri = data?.data ?: return; try { val target = java.io.File(filesDir, "site-cookies.txt"); contentResolver.openInputStream(uri).use { input -> target.outputStream().use { output -> if (input == null) throw java.io.IOException("No file selected"); input.copyTo(output) } }; cookiesFile = target; status.text = "Cookies imported privately. Keep them secure; they act like your login." } catch (e: Exception) { status.text = "Cookie import failed: ${e.message}" } } }
 
     private fun acceptShare(intent: Intent?) {
         if (intent == null) return
