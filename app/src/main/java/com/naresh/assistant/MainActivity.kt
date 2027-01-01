@@ -591,7 +591,7 @@ class MainActivity : Activity() {
                 if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                     lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") ||
                     lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".xls") ||
-                    lower.endsWith(".xlsx") || lower.endsWith(".ppt") || lower.endsWith(".pptx") ||
+                    lower.endsWith(".xlsx") || lower.endsWith(".pptx") || lower.endsWith(".ppt") || lower.endsWith(".pptx") ||
                     lower.endsWith(".txt") || lower.endsWith(".rtf") || lower.endsWith(".csv")) {
                     out.add(name to android.content.ContentUris.withAppendedId(collection,id))
                 }
@@ -613,7 +613,7 @@ class MainActivity : Activity() {
                 val mime=cur.getString(mimeCol) ?: ""
                 if(mime==DocumentsContract.Document.MIME_TYPE_DIR) collectSearchableFiles(tree,id,depth+1,out)
                 else if(mime=="application/pdf" || mime.startsWith("image/") || mime=="text/plain" ||
-                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic|txt)$")))
+                    name.matches(Regex("(?i).*\\.(pdf|jpg|jpeg|png|webp|heic|txt|docx|xlsx|pptx)$")))
                     out.add(name to DocumentsContract.buildDocumentUriUsingTree(tree,id))
             }
         } } catch (_:Exception) {}
