@@ -366,20 +366,20 @@ class MainActivity : Activity() {
             try {
                 if (roots.isEmpty()) collectAllSharedStorageFiles(candidates)
                 else roots.forEach { root -> collectSearchableFiles(root,DocumentsContract.getTreeDocumentId(root),0,candidates) }
-                val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
-                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
-                try {
-                    val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
-                    val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
-                    // Search every candidate's outside filename first, regardless of date/order.
-                    val filenameMatches=candidates.filter { item ->
-                        val name=norm(item.first)
-                        val hits=terms.count { name.contains(it) }
-                        hits>=needed
-                    }
-                    found.addAll(filenameMatches)
-                    // OCR is the slower fallback, used only when filenames did not identify a match.
-                    val scanItems=if(filenameMatches.isNotEmpty()) emptyList() else candidates.take(100)
+                val terms=query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length>1 }.distinct()
+                val needed=if(terms.size<=1) 1 else minOf(terms.size,2)
+                // First pass is filename-only and does not initialize OCR at all.
+                val filenameMatches=candidates.filter { item ->
+                    val name=norm(item.first)
+                    terms.count { name.contains(it) }>=needed
+                }
+                found.addAll(filenameMatches)
+                // OCR is initialized only when no filename matches; keep fallback bounded for speed.
+                if(filenameMatches.isEmpty()) {
+                    val recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
+                        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                    try {
+                    val scanItems=candidates.take(40)
                     for(item in scanItems) {
                         var body=""
                         try {
@@ -387,7 +387,7 @@ class MainActivity : Activity() {
                             if(mime=="application/pdf" || item.first.lowercase(Locale.ROOT).endsWith(".pdf")) {
                                 contentResolver.openFileDescriptor(item.second,"r")?.use { pfd ->
                                     android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
-                                        for(pageIndex in 0 until minOf(renderer.pageCount,5)) {
+                                        for(pageIndex in 0 until minOf(renderer.pageCount,3)) {
                                             renderer.openPage(pageIndex).use { page ->
                                                 val bitmap=android.graphics.Bitmap.createBitmap(page.width.coerceAtMost(1800),page.height.coerceAtMost(2400),android.graphics.Bitmap.Config.ARGB_8888)
                                                 page.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -408,7 +408,8 @@ class MainActivity : Activity() {
                         val hits=terms.count { haystack.contains(it) }
                         if(hits>=needed) found.add(item)
                     }
-                } finally { recognizer.close() }
+                    } finally { recognizer.close() }
+                }
             } catch (e:Exception) { searchError=e.message ?: "Search could not be completed." }
             runOnUiThread {
                 progressDialog.dismiss()
