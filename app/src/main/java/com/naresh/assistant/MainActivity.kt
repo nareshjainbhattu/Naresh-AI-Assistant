@@ -173,6 +173,7 @@ class MainActivity : Activity() {
         if (handleWhatsAppRequest(command)) return
         if (handleCallRequest(command)) return
         if (handleMediaRequest(command)) return
+        if (handleUniversalAppRequest(command)) return
         val q = commandName(command)
         if (q.isBlank()) { status.text = "Say or type an app name."; return }
         val qForms=forms(q)
@@ -737,6 +738,54 @@ class MainActivity : Activity() {
                 status.text = "Could not open YouTube search. Please update YouTube."
             }
         }
+        return true
+    }
+
+
+    // Generic app routing: resolve the installed app dynamically, then try its standard search intent.
+    // If an app does not expose search, open it and tell the user what to search for.
+    private fun handleUniversalAppRequest(command: String): Boolean {
+        val raw = norm(command)
+        val actionWords = listOf(
+            "search","find","look for","show me","show","play","watch","listen to","open","launch","start",
+            "खोजो","खोज","ढूंढो","ढूंढ","दिखाओ","चलाओ","बजाओ","सुनाओ","देखो","खोलो","खोल दो",
+            "mein","me","par","pe","inside","in","on","please","plz","mujhe","करो","कर दो","do"
+        )
+        val asksAction = actionWords.any { raw.contains(it) }
+        if (!asksAction) return false
+
+        val candidates = apps.mapNotNull { app ->
+            val names = (forms(app.label) + forms(app.packageName.substringAfterLast('.')))
+                .filter { it.length >= 3 }
+            val matched = names.filter { n -> raw.contains(n) }.maxByOrNull { it.length }
+            if (matched != null) Triple(app, matched, matched.length) else null
+        }.sortedByDescending { it.third }
+        val target = candidates.firstOrNull() ?: return false
+        val app = target.first
+        var query = raw.replace(target.second, " ")
+        actionWords.sortedByDescending { it.length }.forEach { word ->
+            query = query.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])"), " ")
+        }
+        query = norm(query)
+        if (query.isBlank()) {
+            launch(app)
+            return true
+        }
+
+        val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+            setPackage(app.packageName)
+            putExtra(android.app.SearchManager.QUERY, query)
+        }
+        val canSearch = searchIntent.resolveActivity(packageManager) != null
+        if (canSearch) {
+            try {
+                startActivity(searchIntent)
+                status.text = "Searching ${app.label} for '$query'. Choose the result in the app."
+                return true
+            } catch (_: Exception) { }
+        }
+        launch(app)
+        status.text = "${app.label} opened. Search for '$query' inside the app; this app does not expose a standard external search command."
         return true
     }
 
